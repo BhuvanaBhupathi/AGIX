@@ -146,33 +146,104 @@ SETTINGS                     (/settings)
 - **UI Library**: [React 19](https://react.dev/)
 - **Language**: [TypeScript 5](https://www.typescriptlang.org/)
 - **Styling**: [Tailwind CSS 3.4](https://tailwindcss.com/)
-- **Database / ORM**: Prisma 6 (SQLite local database) + Firebase Firestore (optional cloud sync)
+- **Database / Backend**: [Supabase](https://supabase.com/) (PostgreSQL 17, SSR Auth, Row-Level Security, Storage) + Prisma 6 (SQLite local fallback) + Firebase (optional)
 - **Icons**: [Lucide React](https://lucide.dev/)
 - **Web Fonts**: Fontshare (Satoshi) & Google Fonts (Instrument Serif, JetBrains Mono, Playfair Display)
 
 ---
 
-## Getting Started
+## Getting Started & Terminal Commands
 
-• Visual preferences
-
-### 2. Install dependencies
+### 1. Navigate to the workspace
 ```bash
-npm install
+git clone https://github.com/BhuvanaBhupathi/AGIX.git
+cd AGIX # or cd demo-agix-main if working in this local checkout
 ```
 
-### 3. Initialize local database
+### 2. Configure environment variables
+Copy `.env.example` to `.env.local` and add your Supabase project URL and publishable key (and optional keys if needed):
 ```bash
+# macOS / Linux
+cp .env.example .env.local
+
+# Windows PowerShell
+Copy-Item .env.example .env.local
+```
+
+Key Supabase variables in `.env.local`:
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>
+DATABASE_URL="file:./dev.db"
+```
+
+### 3. Install dependencies & initialize local database fallback
+```bash
+npm install
 npx prisma generate
 npx prisma db push
 ```
 
-### 4. Run the development server
+### 4. Run the Next.js web application
 ```bash
+# Development server (http://localhost:3000)
 npm run dev
+
+# TypeScript check
+npx tsc --noEmit
+
+# Production build & server
+npm run build
+npm run start
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+Verify live Supabase connectivity (while `npm run dev` is running):
+```bash
+# Windows PowerShell
+curl.exe http://localhost:3000/api/health/supabase
+
+# macOS / Linux / Git Bash
+curl http://localhost:3000/api/health/supabase
+```
+
+### 5. Run the Python AI Engine (`services/ai_engine`)
+Run headless creative intelligence tools directly with Python 3.12+:
+```bash
+# Harmonic Color Wheel calculation
+python -m services.ai_engine.cli harmony --hex "#727D8D" --type "Complementary"
+
+# Typographic pairing tension and modular type scale
+python -m services.ai_engine.cli typography --headline "Satoshi" --body "Editorial Serif"
+
+# Full WCAG 2.2 contrast and color-vision deficiency (CVD) audit
+python -m services.ai_engine.cli a11y --colors "#191918" "#727D8D" "#EBEBE7"
+
+# Generative Midjourney / SDXL diffusion prompt synthesis
+python -m services.ai_engine.cli prompt --brand "Orblinn" --archetype "Luminous Minimal"
+```
+
+To start the FastAPI microservice on port `8000`:
+```bash
+pip install -r services/ai_engine/requirements.txt
+python -m uvicorn services.ai_engine.main:app --reload --port 8000
+```
+
+### 6. Optional: Run the Go Collab Server & Rust Color Core
+If Go (`1.22+`) and Rust/Cargo are installed on your machine:
+
+```bash
+# Go Real-Time Collaboration Server (port 8080)
+cd services/collab_server
+go run ./cmd/server
+```
+
+```bash
+# Rust OKLCH / APCA Color Core
+cd crates/color_core
+cargo build --release
+```
 
 ### 02 · Creative Lab & Typography (`/creative-lab`)
 Explore, stress-test, and compare type families using real brand context:
@@ -224,7 +295,7 @@ AGIX combines specialized languages optimized for each layer of the design intel
 - **High-Performance Color Core**: **Rust** (OKLCH color space transforms, Display-P3 gamut clipping, APCA-W3 contrast)
 - **Real-Time Collaboration Daemon**: **Go** (High-concurrency WebSocket hub, live room pooling, client review tokens)
 - **Typography**: Satoshi (Fontshare), Instrument Serif, JetBrains Mono
-- **Database / State**: SQLite via Prisma ORM + in-memory state sync
+- **Database / State**: Supabase (PostgreSQL 17, RLS, Auth, Storage `brand-assets` bucket) + Prisma ORM (SQLite local fallback)
 
 ---
 
