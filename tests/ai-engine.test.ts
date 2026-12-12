@@ -15,6 +15,7 @@ import {
 } from "../src/lib/intelligence/ai-engine";
 import { isSupabaseConfigured, getDataModeInfo } from "../src/lib/data-mode";
 import { assertOwnership, resolveAuthenticatedUser } from "../src/lib/api-auth";
+import { analyzeWebsiteHtml, extractStylesheetLinks } from "../src/lib/intelligence/website-analyzer";
 import type { BrandProject } from "../src/lib/data";
 
 const sampleProject: BrandProject = {
@@ -200,6 +201,58 @@ test("AG-009: assertOwnership enforces strict tenant isolation and resolveAuthen
 
   const anon = await resolveAuthenticatedUser();
   assert.equal(anon, null);
+});
+
+test("analyzeWebsiteHtml extracts live palette, fonts, metadata, and 30/25/25/20 coherence report", () => {
+  const html = `
+    <!doctype html>
+    <html>
+      <head>
+        <title>Hack With Hyderabad 4.0 — Devnovate</title>
+        <meta name="description" content="Build next-generation developer products in a 36-hour Hyderabad hackathon." />
+        <meta name="theme-color" content="#7C3AED" />
+        <meta property="og:image" content="/banner.png" />
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&family=Plus+Jakarta+Sans:wght@400;600&display=swap" />
+        <link rel="stylesheet" href="/assets/app.css" />
+      </head>
+      <body>
+        <h1>Hack With Hyderabad 4.0</h1>
+        <img src="/hero.png" alt="Hackathon stage" />
+        <svg viewBox="0 0 24 24"></svg>
+      </body>
+    </html>
+  `;
+  const css = `
+    :root { --primary: #7C3AED; --bg: #0B0D14; --surface-light: #F8FAFC; --accent: #06B6D4; }
+    body { font-family: "Plus Jakarta Sans", sans-serif; color: #F8FAFC; background: #0B0D14; }
+  `;
+  const sheets = extractStylesheetLinks(html, "https://devnovate.co/event/hack-with-hyderabad-40");
+  assert.ok(sheets.includes("https://devnovate.co/assets/app.css"));
+
+  const analysis = analyzeWebsiteHtml({
+    url: "https://devnovate.co/event/hack-with-hyderabad-40",
+    finalUrl: "https://devnovate.co/event/hack-with-hyderabad-40",
+    html,
+    cssTexts: [css],
+    stylesheetUrls: sheets,
+    activeProjectName: "ORBLINN",
+    activeProjectPalette: ["#191918", "#8B5CF6", "#38BDF8", "#F8FAFC"],
+  });
+
+  assert.equal(analysis.hostname, "devnovate.co");
+  assert.equal(analysis.headlineSample, "Hack With Hyderabad 4.0");
+  assert.ok(analysis.detectedFonts.some((f) => /Space Grotesk/i.test(f)));
+  assert.ok(analysis.palette.some((c) => c.hex === "#7C3AED"));
+  assert.equal(analysis.telemetry.imageCount, 1);
+  assert.equal(analysis.telemetry.altCoveragePercent, 100);
+  assert.equal(analysis.report.criteriaBreakdown.length, 4);
+  const expectedOverall = Math.round(
+    analysis.report.categoryScores.colorConsistency * 0.3 +
+      analysis.report.categoryScores.typographyConsistency * 0.25 +
+      analysis.report.categoryScores.visualConsistency * 0.25 +
+      analysis.report.categoryScores.personalityAlignment * 0.2
+  );
+  assert.equal(analysis.report.overallScore, expectedOverall);
 });
 
 // Tracked audit gaps (see AUDIT_TRACKER.md)

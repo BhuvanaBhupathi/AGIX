@@ -9,11 +9,17 @@ import {
   AlertTriangle,
   CheckCircle2,
   RefreshCw,
+  Globe,
+  ExternalLink,
+  X,
+  Copy,
+  Check,
 } from "lucide-react";
 import { useProjects } from "@/lib/projects-context";
 import { BrandProject } from "@/lib/data";
 import { runBrandCoherenceCheck, getColorName } from "@/lib/intelligence/ai-engine";
 import type { BrandCoherenceReport } from "@/lib/intelligence/types";
+import type { WebsiteAnalysisPayload } from "@/lib/intelligence/website-analyzer";
 import { ProjectSelectorHeader } from "@/components/intelligence/ProjectSelectorHeader";
 
 export default function BrandCoherencePage() {
@@ -35,7 +41,7 @@ function BrandCoherenceContent() {
   const requestedProjectId =
     searchParams.get("projectId") || searchParams.get("project");
 
-  const { projects } = useProjects();
+  const { projects, applyPaletteToProject } = useProjects();
   const [selectedProject, setSelectedProject] = useState<BrandProject | null>(
     () => {
       if (requestedProjectId) {
@@ -49,6 +55,11 @@ function BrandCoherenceContent() {
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [report, setReport] = useState<BrandCoherenceReport | null>(null);
+  const [websiteAnalysis, setWebsiteAnalysis] =
+    useState<WebsiteAnalysisPayload | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [copiedHex, setCopiedHex] = useState<string | null>(null);
+  const [paletteSaved, setPaletteSaved] = useState(false);
 
   // Sync initial project once context hydrates
   useEffect(() => {
@@ -57,26 +68,82 @@ function BrandCoherenceContent() {
     }
   }, [projects, selectedProject]);
 
-  const executeAudit = useCallback(async (project: BrandProject | null) => {
+  const executeProjectAudit = useCallback(async (project: BrandProject | null) => {
     if (!project) return;
     setIsAnalyzing(true);
+    setAuditError(null);
+    setWebsiteAnalysis(null);
     try {
       const result = await runBrandCoherenceCheck(project);
       setReport(result);
     } catch (err) {
       console.error("Brand coherence audit failed:", err);
+      setAuditError("Unable to evaluate active workspace project.");
     } finally {
       setIsAnalyzing(false);
     }
   }, []);
 
+  const executeWebsiteOrProjectAudit = useCallback(
+    async (e?: React.FormEvent) => {
+      if (e) e.preventDefault();
+      const target = websiteUrl.trim();
+      if (!target) {
+        await executeProjectAudit(selectedProject);
+        return;
+      }
+
+      setIsAnalyzing(true);
+      setAuditError(null);
+      setPaletteSaved(false);
+      try {
+        const res = await fetch("/api/ai/analyze-website", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: target,
+            activeProjectName: selectedProject?.name,
+            activeProjectPalette: selectedProject?.visualPreview?.palette,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success || !data?.analysis) {
+          setAuditError(
+            data?.error || `Failed to inspect "${target}" (HTTP ${res.status}).`
+          );
+          return;
+        }
+        const analysis = data.analysis as WebsiteAnalysisPayload;
+        setWebsiteAnalysis(analysis);
+        setReport(analysis.report);
+      } catch (err) {
+        console.error("Website coherence analysis failed:", err);
+        setAuditError(
+          err instanceof Error
+            ? err.message
+            : "Network error while fetching target website."
+        );
+      } finally {
+        setIsAnalyzing(false);
+      }
+    },
+    [websiteUrl, selectedProject, executeProjectAudit]
+  );
+
   useEffect(() => {
-    if (selectedProject) {
-      executeAudit(selectedProject);
+    if (selectedProject && !websiteUrl.trim()) {
+      executeProjectAudit(selectedProject);
     }
-  }, [selectedProject, executeAudit]);
+  }, [selectedProject, websiteUrl, executeProjectAudit]);
 
   const activePalette = useMemo(() => {
+    if (websiteAnalysis) {
+      return websiteAnalysis.palette.slice(0, 4).map((c) => ({
+        hex: c.hex,
+        name: c.name,
+        role: c.role,
+      }));
+    }
     const raw =
       selectedProject?.visualPreview?.palette &&
       selectedProject.visualPreview.palette.length > 0
@@ -85,18 +152,24 @@ function BrandCoherenceContent() {
     return raw.slice(0, 4).map((hex) => ({
       hex,
       name: getColorName(hex),
+      role: "Workspace Token",
     }));
-  }, [selectedProject]);
+  }, [websiteAnalysis, selectedProject]);
 
-  const primaryFont = selectedProject?.visualPreview?.fontSpecimen || "Satoshi";
-  const secondaryFont = selectedProject?.visualPreview?.secondaryFont || "Inter";
+  const primaryFont = websiteAnalysis
+    ? websiteAnalysis.primaryFont
+    : selectedProject?.visualPreview?.fontSpecimen || "Satoshi";
+  const secondaryFont = websiteAnalysis
+    ? websiteAnalysis.secondaryFont
+    : selectedProject?.visualPreview?.secondaryFont || "Inter";
 
   const toneTags = useMemo(() => {
-    const rawTraits =
-      selectedProject?.brandBrain?.personality?.traits &&
-      selectedProject.brandBrain.personality.traits.length > 0
-        ? selectedProject.brandBrain.personality.traits
-        : ["Architectural", "Intentional", "Editorial", "Cohesive"];
+    const rawTraits = websiteAnalysis
+      ? websiteAnalysis.toneTags
+      : selectedProject?.brandBrain?.personality?.traits &&
+        selectedProject.brandBrain.personality.traits.length > 0
+      ? selectedProject.brandBrain.personality.traits
+      : ["Architectural", "Intentional", "Editorial", "Cohesive"];
 
     const styles = [
       {
@@ -147,31 +220,57 @@ function BrandCoherenceContent() {
       />
 
       {/* URL / Asset Context Bar */}
-      <div className="p-4 rounded-[24px] border border-border-subtle bg-surface shadow-subtle flex flex-col sm:flex-row items-center gap-3 justify-between">
+      <form
+        onSubmit={executeWebsiteOrProjectAudit}
+        className="p-4 rounded-[24px] border border-border-subtle bg-surface shadow-subtle flex flex-col sm:flex-row items-center gap-3 justify-between"
+      >
         <div className="relative flex-1 w-full">
           <input
             type="text"
             value={websiteUrl}
-            onChange={(e) => setWebsiteUrl(e.target.value)}
-            placeholder={`Optional target URL or domain context for ${selectedProject?.name || "brand"}...`}
-            className="w-full pl-4 pr-10 py-2.5 rounded-full border border-border-subtle bg-surface-subtle text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-[#8B5CF6] transition-colors"
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setWebsiteUrl(nextVal);
+              if (!nextVal.trim() && websiteAnalysis) {
+                setWebsiteAnalysis(null);
+                setAuditError(null);
+              }
+            }}
+            placeholder={`Paste any website link (e.g. https://stripe.com) or leave blank to audit ${selectedProject?.name || "brand"}...`}
+            className="w-full pl-4 pr-16 py-2.5 rounded-full border border-border-subtle bg-surface-subtle text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-[#8B5CF6] transition-colors"
           />
+          {websiteUrl.trim() && (
+            <button
+              type="button"
+              onClick={() => {
+                setWebsiteUrl("");
+                setWebsiteAnalysis(null);
+                setAuditError(null);
+                if (selectedProject) executeProjectAudit(selectedProject);
+              }}
+              aria-label="Clear URL and audit active project"
+              className="absolute right-9 top-1/2 -translate-y-1/2 p-1 rounded-full text-ink-tertiary hover:text-ink hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              <X size={13} />
+            </button>
+          )}
           <Search
             size={15}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-tertiary"
+            className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-tertiary"
           />
         </div>
 
         <button
-          type="button"
-          onClick={() => executeAudit(selectedProject)}
-          disabled={isAnalyzing || !selectedProject}
+          type="submit"
+          disabled={isAnalyzing || (!selectedProject && !websiteUrl.trim())}
           className="w-full sm:w-auto px-6 py-2.5 rounded-full bg-gradient-to-r from-[#191918] via-[#241B35] to-[#191918] dark:from-[#8B5CF6] dark:via-[#6366F1] dark:to-[#38BDF8] hover:from-[#2E1A47] hover:to-[#1E1130] text-white font-medium text-xs transition-all shadow-sm hover:shadow-[0_8px_20px_rgba(139,92,246,0.3)] shrink-0 flex items-center justify-center gap-2 disabled:opacity-50"
         >
           {isAnalyzing ? (
             <>
               <RefreshCw size={13} className="animate-spin text-purple-300 dark:text-white" />
-              <span>Auditing Brand Assets...</span>
+              <span>
+                {websiteUrl.trim() ? "Inspecting Live Site..." : "Auditing Brand Assets..."}
+              </span>
             </>
           ) : (
             <>
@@ -180,7 +279,96 @@ function BrandCoherenceContent() {
             </>
           )}
         </button>
-      </div>
+      </form>
+
+      {auditError && (
+        <div className="p-4 rounded-2xl border border-red-500/30 bg-red-500/5 text-xs text-red-600 dark:text-red-400 flex items-start gap-2.5">
+          <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+          <div>
+            <span className="font-bold">Website Analysis Error: </span>
+            <span>{auditError}</span>
+          </div>
+        </div>
+      )}
+
+      {websiteAnalysis && (
+        <div className="p-4 rounded-[22px] border border-[#8B5CF6]/30 bg-[#8B5CF6]/[0.04] dark:bg-[#8B5CF6]/[0.08] flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl border border-border-subtle bg-surface flex items-center justify-center shrink-0 overflow-hidden">
+              {websiteAnalysis.faviconUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={websiteAnalysis.faviconUrl}
+                  alt={websiteAnalysis.hostname}
+                  className="h-6 w-6 object-contain"
+                />
+              ) : (
+                <Globe size={18} className="text-[#8B5CF6]" />
+              )}
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-[#8B5CF6]/15 text-[#8B5CF6]">
+                  Live Website Audit
+                </span>
+                <a
+                  href={websiteAnalysis.finalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-bold text-ink hover:text-[#8B5CF6] inline-flex items-center gap-1 truncate"
+                >
+                  {websiteAnalysis.hostname}
+                  <ExternalLink size={11} />
+                </a>
+                <span className="text-[10px] font-mono text-ink-tertiary">
+                  {websiteAnalysis.telemetry.totalColorTokens} color tokens ·{" "}
+                  {websiteAnalysis.telemetry.cssCount} CSS sheets ·{" "}
+                  {websiteAnalysis.telemetry.imageCount} imgs
+                </span>
+              </div>
+              <p className="text-xs text-ink-secondary line-clamp-1">
+                {websiteAnalysis.title} — {websiteAnalysis.description}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {selectedProject && (
+              <button
+                type="button"
+                onClick={() => {
+                  applyPaletteToProject(selectedProject.id, {
+                    name: `${websiteAnalysis.hostname} Audit Palette`,
+                    colors: websiteAnalysis.palette.map((c) => ({
+                      hex: c.hex,
+                      label: c.name,
+                    })),
+                  });
+                  setPaletteSaved(true);
+                  setTimeout(() => setPaletteSaved(false), 2000);
+                }}
+                className="px-3.5 py-2 rounded-full border border-[#8B5CF6]/40 bg-surface text-[11px] font-medium text-[#8B5CF6] hover:bg-[#8B5CF6]/10 transition-colors"
+              >
+                {paletteSaved
+                  ? `Saved to ${selectedProject.name}`
+                  : `Apply Colors to ${selectedProject.name}`}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setWebsiteUrl("");
+                setWebsiteAnalysis(null);
+                setAuditError(null);
+                if (selectedProject) executeProjectAudit(selectedProject);
+              }}
+              className="px-3.5 py-2 rounded-full border border-border-subtle bg-surface text-[11px] font-medium text-ink-secondary hover:text-ink transition-colors"
+            >
+              Reset to Project
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Two-Column Overview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
@@ -193,36 +381,62 @@ function BrandCoherenceContent() {
                   Extracted Brand Elements
                 </h3>
                 <p className="text-[11px] text-ink-tertiary font-mono">
-                  Live palette & typography from {selectedProject?.name || "Workspace"}
+                  {websiteAnalysis
+                    ? `Live CSS & DOM palette/typography from ${websiteAnalysis.hostname}`
+                    : `Live palette & typography from ${selectedProject?.name || "Workspace"}`}
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full text-[10px] font-mono bg-stone-100/80 dark:bg-white/[0.04] text-ink font-bold border border-border-subtle">
-                {activePalette.length} Colors · 2 Typefaces
+                {activePalette.length} Colors ·{" "}
+                {websiteAnalysis
+                  ? `${Math.max(1, websiteAnalysis.detectedFonts.length)} Font Signal${
+                      websiteAnalysis.detectedFonts.length === 1 ? "" : "s"
+                    }`
+                  : "2 Typefaces"}
               </span>
             </div>
 
             {/* Brand Color Palette Swatches */}
             <div className="space-y-3">
-              <h4 className="text-xs font-semibold text-ink-secondary">
-                Brand Color Palette
-              </h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-semibold text-ink-secondary">
+                  Brand Color Palette
+                </h4>
+                <span className="text-[10px] font-mono text-ink-tertiary">
+                  Click swatch to copy #HEX
+                </span>
+              </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {activePalette.map((c, idx) => (
-                  <div
+                  <button
+                    type="button"
                     key={`${c.hex}-${idx}`}
-                    className="flex flex-col items-center gap-1.5 text-center p-3 rounded-2xl bg-stone-50 dark:bg-white/[0.02] border border-border-subtle"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(c.hex);
+                      setCopiedHex(c.hex);
+                      setTimeout(() => setCopiedHex(null), 1500);
+                    }}
+                    className="flex flex-col items-center gap-1.5 text-center p-3 rounded-2xl bg-stone-50 dark:bg-white/[0.02] border border-border-subtle hover:border-[#8B5CF6]/40 transition-colors group"
                   >
                     <div
-                      className="h-12 w-12 rounded-full border border-black/10 dark:border-white/20 shadow-md transition-transform hover:scale-110"
+                      className="h-12 w-12 rounded-full border border-black/10 dark:border-white/20 shadow-md transition-transform group-hover:scale-110"
                       style={{ backgroundColor: c.hex }}
                     />
                     <span className="text-xs font-bold text-ink line-clamp-1">
                       {c.name}
                     </span>
-                    <span className="text-[10px] font-mono text-ink-tertiary uppercase">
-                      {c.hex}
+                    <span className="text-[10px] font-mono text-ink-tertiary uppercase inline-flex items-center gap-1">
+                      {copiedHex === c.hex ? (
+                        <>
+                          <Check size={10} className="text-emerald-500" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          {c.hex} <Copy size={9} className="opacity-0 group-hover:opacity-70" />
+                        </>
+                      )}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -238,10 +452,12 @@ function BrandCoherenceContent() {
               <div className="space-y-3 text-xs">
                 <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-white/[0.02] border border-border-subtle">
                   <span className="text-[10px] text-ink-tertiary font-mono uppercase tracking-wider block">
-                    Headline Specimen
+                    {websiteAnalysis ? "Extracted Headline / Hero" : "Headline Specimen"}
                   </span>
-                  <p className="text-base font-bold text-ink mt-0.5">
-                    {selectedProject?.name || "AGIX"}: {selectedProject?.tagline || "Identity Architecture"}
+                  <p className="text-base font-bold text-ink mt-0.5 line-clamp-2">
+                    {websiteAnalysis
+                      ? websiteAnalysis.headlineSample
+                      : `${selectedProject?.name || "AGIX"}: ${selectedProject?.tagline || "Identity Architecture"}`}
                   </p>
                   <span className="text-[11px] text-[#8B5CF6] font-mono font-medium">
                     {primaryFont}
@@ -252,9 +468,11 @@ function BrandCoherenceContent() {
                   <span className="text-[10px] text-ink-tertiary font-mono uppercase tracking-wider block">
                     Secondary / Body System
                   </span>
-                  <p className="text-xs font-normal text-ink mt-0.5">
-                    {selectedProject?.brandBrain?.positioning?.statement ||
-                      "Cohesive editorial design system calibrated for clarity and distinction."}
+                  <p className="text-xs font-normal text-ink mt-0.5 line-clamp-3">
+                    {websiteAnalysis
+                      ? websiteAnalysis.bodySample
+                      : selectedProject?.brandBrain?.positioning?.statement ||
+                        "Cohesive editorial design system calibrated for clarity and distinction."}
                   </p>
                   <span className="text-[11px] text-[#8B5CF6] font-mono font-medium">
                     {secondaryFont}

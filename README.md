@@ -5,7 +5,7 @@
   <p><strong>An AI-assisted creative decision-making workspace for brand designers to gather references, analyze visual systems, compare brand directions, preview mockups, and collect client review feedback before moving into Figma.</strong></p>
 </div>
 
-> **Project Maturity Status — Active Studio Prototype (Pre-Production):** AGIX is a functional multi-service creative workspace with verified UI workflows, TypeScript/Python color & intelligence unit tests, and a deployed Supabase Postgres schema. However, **it is not yet production-ready**: V1 mock authentication fallback remains active (`/auth`), Next.js API routes still read/write local Prisma SQLite instead of Supabase Postgres, `eslint` is not yet configured for `npm run lint`, and the Go collaboration daemon endpoints lack JWT authentication (`AG-006`–`AG-012` in [`AUDIT_TRACKER.md`](./AUDIT_TRACKER.md)).
+> **Project Maturity Status — Active Studio Prototype (Pre-Production):** AGIX is a functional multi-service creative workspace with verified UI workflows, TypeScript/Python color & intelligence unit tests, Phase 1 tenant-ownership/Supabase Auth & Go JWT hardening (`AG-006`, `AG-007`, `AG-009`, `AG-010`), and a deployed Supabase Postgres schema. However, **it is not yet production-ready**: Next.js API routes still read/write local Prisma SQLite instead of Supabase PostgreSQL (`AG-008`, `AG-011`), Go/Rust unit suites (`go test ./...`, `cargo test`) and interactive OAuth/API integration tests (`AG-012`) still require CI/browser execution, and `eslint` is not yet configured for `npm run lint` (`AG-016`) — see [`AUDIT_TRACKER.md`](./AUDIT_TRACKER.md).
 
 ---
 
@@ -29,9 +29,9 @@ Before deploying or extending AGIX, keep the distinction between implemented mod
 | **AI Intelligence (`src/lib/intelligence/ai-engine.ts` & `/api/ai/*`)** | Server routes `/api/ai/board` & `/api/ai/regenerate-image` connect to Google Gemini (`gemini-3.5-flash-lite` via `GEMINI_API_KEY`) with `k=5` sliding context and deterministic TypeScript heuristic fallbacks (`ai-engine.ts`). | Without external API keys, chat analysis & Next.js Visual DNA/Reference Intelligence pages run deterministic client heuristics rather than neural vision embeddings. |
 | **Image Generation (`/api/ai/regenerate-image`)** | Tiered best-effort pipeline: (1) APIMart Nano Banana (`APIMART_API_KEY`), (2) Native Google Gemini image models when billed quota exists, (3) Gemini art direction + anonymous AI Horde public GPU queue (`image/webp`), (4) Canvas palette re-grade / vector fallback. | Google AI Free Tier sets `limit: 0` (`429`) on native image models (`gemini-2.5-flash-image`); public AI Horde latency varies with volunteer GPU queues; paid output quality requires `APIMART_API_KEY` or billed Google quota. |
 | **Python AI Engine (`services/ai_engine/`)** | Standalone FastAPI microservice & CLI with real Pillow K-Means pixel quantization (`dna_extractor.py`), weighted `30/25/25/20` audit (`coherence_analyzer.py`), calibrated APCA-W3 `0.0.98G-4g` (`color_quantizer.py`), and ReAct agent (`chatbot_agent.py`, optional PyTorch/HuggingFace GPU loader). | Runs as a separate optional Python service (`uvicorn`, port `8000`); Next.js frontend currently invokes TypeScript + Next API routes rather than proxying to FastAPI. |
-| **Database & Persistence** | 10-table PostgreSQL schema with RLS + `brand-assets` storage bucket deployed to Supabase (`supabase/migrations/20261210000001_init_agix_schema.sql`), plus SSR helpers (`src/lib/supabase/*`). | **Mismatch (`AG-008`, `AG-009`)**: Prisma (`prisma/schema.prisma`) and Next.js `/api/*` CRUD routes still target local SQLite (`file:./dev.db`) and client `localStorage` fallback without server-enforced `ownerId` tenant isolation. |
-| **Authentication (`/auth`)** | Supabase SSR client setup + `/auth` UI. | **Not production-verified (`AG-010`)**: V1 preview/mock login fallback remains active; full email/Google OAuth + protected route authorization is pending. |
-| **Go Collaboration & Rust Core** | Authored Go WebSocket server (`services/collab_server`) and Rust OKLCH/APCA crate (`crates/color_core`) with unit tests written. | **Security gap (`AG-006`, `AG-007`)**: Go HTTP endpoints (`/api/project/state`, `/api/approval/submit`) lack JWT middleware and hardcode `ProjectID: "active"` — **do not expose publicly**. Go/Rust toolchains are not installed in the current CI/local Windows check. |
+| **Database & Persistence** | 10-table PostgreSQL schema with RLS + `brand-assets` storage bucket deployed to Supabase (`supabase/migrations/20261210000001_init_agix_schema.sql`), SSR helpers (`src/lib/supabase/*`), and Prisma `ownerId` + fail-closed `401`/`403` API tenant isolation (`src/lib/api-auth.ts`, `AG-009`). | **Backend mismatch (`AG-008`, `AG-011`)**: Prisma (`prisma/schema.prisma`) and Next.js `/api/*` CRUD routes still read/write local SQLite (`file:./dev.db`) and client `localStorage` sync rather than executing directly against Supabase PostgreSQL and Storage buckets. |
+| **Authentication (`/auth`)** | Supabase SSR Auth (`/auth`, `/auth/callback`, `src/lib/supabase/proxy.ts`, `src/lib/auth-context.tsx`) with Email/Password Sign In & Sign Up, Magic Link, Google OAuth PKCE callback, `getClaims()` middleware route redirects, and fail-closed `(app)/layout.tsx` guard (`AG-010`). | **E2E verification pending (`AG-010-E2E`)**: Mock preview fallback (`agix_auth`) has been removed; live Google OAuth and email verification flows require interactive browser testing against configured Supabase Auth providers. |
+| **Go Collaboration & Rust Core** | Go WebSocket server (`services/collab_server`) with JWT/review-token auth middleware (`401`/`403`), IP rate limiting (`120 req/min`), `64KB` body caps, claim-bound `ProjectID` routing (`AG-006`, `AG-007`), and Rust OKLCH/APCA crate (`crates/color_core`) with unit tests written. | **Toolchain/CI pending (`AG-012`)**: Go and Rust toolchains are not installed in the current local Windows environment, so `go test ./...` and `cargo test` have not yet been executed. |
 
 ---
 
@@ -55,8 +55,9 @@ Side-by-side comparison of active project baselines and competing design directi
 - **Winner Persistence & Export**: Clicking *Select Winner* calls `applyPaletteToProject()` and saves selection to client storage (`safeStorage`), with JSON comparison export and link copy.
 
 ### 04 · Brand Coherence Engine (`/brand-coherence`)
-Audits color harmony, typographic pairing tension, imagery density, and positioning alignment:
-- **Aligned Weighted Formula**: Computes a 0–100 score using weighted criteria (**30% Color Harmony · 25% Typography Rhythm · 25% Imagery Consistency · 20% Positioning Alignment**) identically across both TypeScript (`runBrandCoherenceCheck`) and Python (`audit_brand_coherence`).
+Audits color harmony, typographic pairing tension, imagery density, and positioning alignment for either your active workspace project or any public website URL:
+- **Live Website Brand Auditor (`POST /api/ai/analyze-website`)**: Fetches the entered URL server-side (SSRF-guarded, IPv4-first DNS, authenticated session required) along with linked CSS stylesheets to extract live HEX/RGB/HSL/theme-color palettes, webfont families, hero copy, image/alt-text telemetry, and palette divergence checks, with one-click `#HEX` copy and *Apply Colors to Project*.
+- **Aligned Weighted Formula**: Computes a 0–100 score using weighted criteria (**30% Color Harmony · 25% Typography Rhythm · 25% Imagery Consistency · 20% Positioning Alignment**) identically across TypeScript (`runBrandCoherenceCheck`, `analyzeWebsiteHtml`) and Python (`audit_brand_coherence`).
 - **Actionable Conflicts**: Surfaces contrast warnings, font-pairing conflicts, and impact-ranked remediation suggestions.
 
 ### 05 · Reference Intelligence (`/reference-intelligence`)
@@ -85,7 +86,7 @@ Generates non-destructive stylistic direction presets (*More Minimal*, *More Lux
 Parses raw brief text/notes into an editable 12-section strategic brand blueprint (Mission through Deliverables Checklist) with client vs interpretation badges and sync-to-project actions.
 
 ### 10 · Client Direction Approval (`/client-approval`)
-Review portal UI (`/client/[token]/review`), share link controls, pinned comment threads, and approval records backed by Prisma SQLite routes (`/api/reviews/[token]`) and client context *(token/auth hardening remains open in `AG-006`–`AG-010`)*.
+Review portal UI (`/client/[token]/review`), share link controls, pinned comment threads, and approval records backed by fail-closed Prisma SQLite routes (`/api/reviews`, `/api/reviews/[token]`) and client context *(ownership, token expiry/`VIEW` boundary checks, and Go JWT/project-claim hardening implemented in `AG-006`–`AG-007`, `AG-009`; Supabase PostgreSQL API migration `AG-008` and live integration tests `AG-012` remain open)*.
 
 ---
 
@@ -237,15 +238,16 @@ python -m uvicorn services.ai_engine.main:app --reload --port 8000
 
 ### Verified Locally in Current Workspace
 - `npx tsc --noEmit` — passes with `0` TypeScript errors.
-- `npm test` (`tsx --test tests/*.test.ts`) — `7` unit tests pass (color math, Visual DNA heuristics, `queryBoard`, `30/25/25/20` coherence check, Direction Clash/Alternatives/Blueprint heuristics, runtime data mode, image color combination suggestions) and `2` open `# TODO` integration placeholders (`AG-010`, `AG-012`).
+- `npm test` (`tsx --test tests/*.test.ts`) — `9` unit tests pass (color math, Visual DNA heuristics, `queryBoard`, `30/25/25/20` coherence check, live website HTML/CSS extraction `analyzeWebsiteHtml`, Direction Clash/Alternatives/Blueprint heuristics, runtime data mode, image color combination suggestions, strict tenant ownership `AG-009`) and `2` open `# TODO` placeholders (`AG-010-E2E`, `AG-012`).
 - `python -m unittest discover -s services/ai_engine/tests -v` — `14` unit tests pass (APCA-W3 `0.0.98G-4g` polarity, Pillow + K-Means Visual DNA decoding, `30/25/25/20` coherence weights, typography, CVD accessibility, logo geometry, brand tone auditor, ReAct chatbot agent + sliding window memory).
+- **HTTP Auth & Route Checks** — unauthenticated requests to `/home` & `/ask-board` redirect (`307` -> `/auth?redirectTo=...`), unauthenticated `/api/*` routes (including `POST /api/ai/analyze-website`) fail closed (`401`), and `GET /api/health/supabase` + `GET /icon.svg` return `200`.
 
 ### Remaining Pre-Production Requirements (`AUDIT_TRACKER.md`)
 Before treating AGIX as production-ready, complete and runtime-verify:
-- **Authentication & Authorization (`AG-009`, `AG-010`)**: Replace V1 mock auth fallback in `src/app/auth/page.tsx` and `src/lib/auth-context.tsx` with verified Supabase Auth sessions, OAuth, and strict server-side `ownerId` checks.
-- **Database Unification (`AG-008`, `AG-011`)**: Switch Next.js `/api/*` route handlers and Prisma schema from local SQLite (`file:./dev.db`) to Supabase PostgreSQL + verify CRUD and `brand-assets` Storage RLS.
-- **Go Collaboration Hardening (`AG-006`, `AG-007`)**: Add JWT/review-token authentication, project-claim validation, and rate/payload limits to `services/collab_server/cmd/server/main.go`.
-- **CI Tooling & Integration Tests (`AG-012`, `AG-016`)**: Install `eslint` + configure non-interactive `npm run lint`, complete `/api/*` integration tests (`tests/`), and execute `go test ./...` and `cargo test` in CI.
+- **Interactive Auth & E2E Verification (`AG-010-E2E`)**: Execute interactive browser end-to-end checks for Email Sign In/Sign Up, Magic Link, and Google OAuth flows against configured Supabase Auth providers.
+- **Database Unification (`AG-008`, `AG-011`)**: Switch Next.js `/api/*` route handlers and Prisma schema from local SQLite (`file:./dev.db`) to Supabase PostgreSQL + verify live Postgres CRUD and `brand-assets` Storage RLS in `/api/health/supabase`.
+- **Go & Rust Toolchain Verification (`AG-006`, `AG-007`, `AG-012`)**: Run `go test ./...` (verifying JWT auth, rate/body caps, and claim-bound project broadcasts in `services/collab_server`) and `cargo test` (`crates/color_core`) in CI or an environment with Go/Rust installed.
+- **CI Tooling & Integration Tests (`AG-012`, `AG-016`)**: Install `eslint` + configure non-interactive `npm run lint`, and complete `/api/*` integration tests (`tests/ai-engine.test.ts`).
 
 See [`AUDIT_TRACKER.md`](./AUDIT_TRACKER.md) for the complete item-by-item engineering log.
 

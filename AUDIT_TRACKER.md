@@ -11,7 +11,7 @@
 | Layer | Toolchain / Runner | Verification Command | Observed Result | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **TypeScript / Next.js** | Node `v22.15.1` | `npx tsc --noEmit` | **PASS (0 errors)** | Verified after test additions |
-| **Frontend Unit Tests** | `tsx v4.23.13` (`node:test`) | `npm test` | **PASS (7 pass, 2 todo)** | `tests/ai-engine.test.ts` |
+| **Frontend Unit Tests** | `tsx v4.23.13` (`node:test`) | `npm test` | **PASS (9 pass, 2 todo)** | `tests/ai-engine.test.ts` (incl. `AG-009` & `analyzeWebsiteHtml`) |
 | **Python AI Engine** | Python `3.12.1` | `python -m unittest discover -s services/ai_engine/tests -v` | **PASS (14 pass, 0 failures)** | Milestone 2 fixes + `chatbot_agent.py` verified |
 | **ESLint (`next lint`)** | Next.js CLI | `npm run lint` | **NOT CONFIGURED** | Prompts interactively to initialize ESLint config (`AG-016`) |
 | **Supabase Connection** | Supabase Cloud (`rtnoxpmlpkkiycqgetlb`) | `GET /api/health/supabase` | **200 OK (`connected: true`)** | RLS + 10 Postgres tables + `brand-assets` bucket deployed |
@@ -29,7 +29,7 @@
 | **01 · Visual DNA** | `src/app/(app)/visual-dna/page.tsx` | `generateVisualDNA` (`ai-engine.ts:109`) + `services/ai_engine/dna_extractor.py` | **Implemented (Python CV + TS Heuristics)** | Python `dna_extractor.py` decodes actual reference images, extracts pixels via Pillow + K-Means (`VisionPipeline`), computes edge density & luminance telemetry, and derives archetypes dynamically (`AG-001`, `AG-002` resolved). |
 | **02 · Ask Your Board** | `src/app/(app)/ask-board/page.tsx`, `/api/ai/board`, `/api/ai/regenerate-image` | Gemini + ReAct Agent + `queryBoard` + `chatbot_agent.py` | **Implemented (Multimodal LLM + Image Gen)** | Grounded in project assets with uploaded pic **Present + Best Color Combinations**, `Falcon ReAct Agent` (`k=5`), photorealistic WebP image synthesis & palette shift. |
 | **03 · Direction Clash** | `src/app/(app)/direction-clash/page.tsx` | `ProjectSelectorHeader` + `compareDirections()` + `applyPaletteToProject` | **Implemented (Live Project + AI Comparison)** | Wired to selected project directions & published snapshots, AI verdict/conflicts, WCAG matrix, JSON export, and persistent winner selection (`AG-013` resolved). |
-| **04 · Brand Coherence** | `src/app/(app)/brand-coherence/page.tsx` | `runBrandCoherenceCheck` (`ai-engine.ts:491`) + `coherence_analyzer.py` | **Implemented (30/25/25/20 Engine + Live UI)** | Page now runs `runBrandCoherenceCheck(selectedProject)` with 4-pillar breakdown, live conflicts, and ranked remediation; Python engine matches `30/25/25/20` (`AG-003`, `AG-004`, `AG-014` resolved). |
+| **04 · Brand Coherence** | `src/app/(app)/brand-coherence/page.tsx`, `/api/ai/analyze-website` | `runBrandCoherenceCheck` + `analyzeWebsiteHtml` + `coherence_analyzer.py` | **Implemented (Live Website + Project 30/25/25/20 Audit)** | Supports live external URL inspection (`POST /api/ai/analyze-website`, HTML/CSS palette, fonts, metadata, conflicts) as well as active workspace project audits (`AG-003`, `AG-004`, `AG-014` resolved). |
 | **05 · Reference Intelligence** | `src/app/(app)/reference-intelligence/page.tsx` | `analyzeReference` (`src/lib/intelligence/ai-engine.ts:436`) | **Partial** | Reads saved Library and canvas reference metadata, but returns static template observations (`16:10`, `Rule-of-thirds`) rather than computer-vision image analysis (`AG-001`). |
 | **06 · Evolution Timeline** | `src/app/(app)/evolution-timeline/page.tsx` | `ProjectSelectorHeader` + `directionVersions` + Snapshot Restore | **Implemented (Snapshots & Restore)** | Per-project timeline displaying baseline, published versions, and captured studio snapshots with palette/font diff inspection and working checkpoint restore (`AG-015` resolved). |
 | **07 · Brand in the Wild** | `src/app/(app)/brand-in-the-wild/page.tsx` | `ProjectSelectorHeader` + Live Project Tokens | **Implemented (All 8 Mockups)** | Interactive 8-context suite (Website, Mobile, Business Cards, Packaging, Social, Poster, Pitch Slide, Stationery) with live copy/accent overrides and Warm Sand/Obsidian modes (`AG-016` resolved for UI). |
@@ -90,8 +90,8 @@
 ## 4. Test Suites Created & Executed
 
 1. **TypeScript (`tests/ai-engine.test.ts`)** — Run via `npm test`:
-   - `7 passing` (`color math`, `generateVisualDNA`, `queryBoard`, `runBrandCoherenceCheck`, `analyzeReference`/`compareDirections`/`generateCreativeAlternatives`/`generateBlueprintFromBrief`, `getDataModeInfo`, `buildImageColorSuggestions & queryBoard` uploaded pics)
-   - `2 todo` (`AG-010`, `AG-012`)
+   - `9 passing` (`color math`, `generateVisualDNA`, `queryBoard`, `runBrandCoherenceCheck`, `analyzeWebsiteHtml`, `analyzeReference`/`compareDirections`/`generateCreativeAlternatives`/`generateBlueprintFromBrief`, `getDataModeInfo`, `buildImageColorSuggestions & queryBoard` uploaded pics, `AG-009` tenant ownership/auth checks)
+   - `2 todo` (`AG-010-E2E`, `AG-012`)
 2. **Python (`services/ai_engine/tests/test_ai_engine.py`)** — Run via `python -m unittest discover -s services/ai_engine/tests -v`:
    - `14 passing, 0 failures` (official APCA-W3 `0.0.98G-4g` polarity, Pillow + K-Means pixel Visual DNA extraction, 30/25/25/20 Brand Coherence scoring, Typography, CVD accessibility, Logo Geometry, Brand Tone Auditor, ReAct Chatbot Agent & Window Memory)
 3. **Go (`services/collab_server/cmd/server/main_test.go`, `internal/auth/jwt_test.go`, `internal/sync/crdt_test.go`)** — Run via `go test ./...` (requires Go installed).
