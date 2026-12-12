@@ -1,298 +1,366 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   History,
   Sparkles,
   RotateCcw,
   Plus,
-  Bookmark,
   Check,
-  Layers,
-  ArrowRight,
-  ExternalLink,
+  Palette,
+  Type as TypeIcon,
 } from "lucide-react";
 import { useProjects } from "@/lib/projects-context";
+import { BrandProject } from "@/lib/data";
+import { ProjectSelectorHeader } from "@/components/intelligence/ProjectSelectorHeader";
+import { safeStorage } from "@/lib/safe-storage";
+
+interface TimelineCheckpoint {
+  id: string;
+  versionLabel: string;
+  timestamp: string;
+  title: string;
+  rationale: string;
+  dotColor: string;
+  glowColor: string;
+  palette: string[];
+  fonts: { heading: string; body: string };
+  tags: string[];
+  source: "version" | "snapshot" | "baseline";
+}
 
 export default function EvolutionTimelinePage() {
-  const { projects } = useProjects();
-  const [selectedEra, setSelectedEra] = useState<string>("now");
+  return (
+    <React.Suspense fallback={<div className="p-8 text-xs text-ink-tertiary">Loading Evolution Timeline...</div>}>
+      <EvolutionTimelineView />
+    </React.Suspense>
+  );
+}
+
+function EvolutionTimelineView() {
+  const searchParams = useSearchParams();
+  const requestedProjectId = searchParams.get("projectId") || searchParams.get("project");
+  const { projects, directionVersions, clientReviews, applyPaletteToProject } = useProjects();
+
+  const [selectedProject, setSelectedProject] = useState<BrandProject | null>(() => {
+    if (requestedProjectId) {
+      const found = projects.find((p) => p.id === requestedProjectId);
+      if (found) return found;
+    }
+    return projects.length > 0 ? projects[0] : null;
+  });
+
+  useEffect(() => {
+    if (!selectedProject && projects.length > 0) {
+      const match = requestedProjectId
+        ? projects.find((p) => p.id === requestedProjectId)
+        : null;
+      setSelectedProject(match || projects[0]);
+    }
+  }, [projects, selectedProject, requestedProjectId]);
+
+  const [customSnapshots, setCustomSnapshots] = useState<TimelineCheckpoint[]>([]);
+  const [selectedId, setSelectedId] = useState<string>("v-active");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  const eras = [
-    {
-      id: "play",
-      period: "1960s",
-      subPeriod: "TO EARLY 2000S",
-      position: "bottom",
-      dotColor: "#C026D3",
-      glowColor: "rgba(192, 38, 211, 0.6)",
-      title: "Colorful Play",
-      subtitle: "REBELLION & OPTIMISM",
-      tags: ["Psychedelia", "Pop Art"],
-      graphic: (
-        <div className="h-24 w-full rounded-t-xl bg-gradient-to-b from-[#2E103E] to-[#150720] flex items-center justify-center relative overflow-hidden">
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full border-2 border-purple-400/40" />
-            <div className="w-24 h-24 rounded-full border-2 border-purple-500/30" />
-            <div className="w-32 h-32 rounded-full border border-purple-600/20" />
-          </div>
-          <Sparkles size={14} className="text-purple-300 absolute top-2 right-2" />
-        </div>
-      ),
-    },
-    {
-      id: "wikipedia",
-      period: "2010s",
-      subPeriod: "2010 - 2017",
-      position: "top",
-      dotColor: "#38BDF8",
-      glowColor: "rgba(56, 189, 248, 0.6)",
-      title: "Wikipedia Era",
-      subtitle: "RENDERING & USAGE",
-      tags: ["Flat UI", "Memory"],
-      graphic: (
-        <div className="h-24 w-full rounded-t-xl bg-[#0F1420] border-b border-white/10 p-3 flex items-center justify-center gap-2">
-          <div className="w-8 h-12 rounded border border-white/20 bg-white/5" />
-          <div className="w-10 h-14 rounded border border-white/20 bg-white/5 flex items-center justify-center">
-            <div className="w-0 h-0 border-t-4 border-t-transparent border-l-6 border-l-white border-b-4 border-b-transparent" />
-          </div>
-          <div className="w-8 h-12 rounded border border-white/20 bg-white/5" />
-        </div>
-      ),
-    },
-    {
-      id: "minimalism",
-      period: "2018",
-      subPeriod: "TO 2023",
-      position: "bottom",
-      dotColor: "#FFFFFF",
-      glowColor: "rgba(255, 255, 255, 0.7)",
-      title: "Minimalism",
-      subtitle: "CLARITY & EFFICIENCY",
-      tags: ["Flat UI", "Material"],
-      graphic: (
-        <div className="h-24 w-full rounded-t-xl bg-[#090A10] border-b border-white/10 p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <div className="w-12 h-1.5 rounded-full bg-white/20" />
-            <div className="w-2.5 h-2.5 rounded-full border border-white/30" />
-          </div>
-          <div className="w-3/4 h-1.5 rounded-full bg-white/15" />
-        </div>
-      ),
-    },
-    {
-      id: "now",
-      period: "Now",
-      subPeriod: "2024 - 2025+",
-      position: "top",
-      dotColor: "#22D3EE",
-      glowColor: "rgba(34, 211, 238, 0.8)",
-      title: "Maximalism",
-      subtitle: "NOSTALGIA & AI",
-      tags: ["Liquid Glass", "Glitch"],
-      graphic: (
-        <div className="h-24 w-full rounded-t-xl bg-gradient-to-b from-[#092233] to-[#0B1522] border-b border-cyan-500/20 p-2 flex items-center justify-center relative overflow-hidden">
-          {/* Vertical fluted liquid glass striations */}
-          <div className="absolute inset-0 flex justify-around opacity-30">
-            {Array.from({ length: 16 }).map((_, i) => (
-              <div key={i} className="w-0.5 h-full bg-cyan-300" />
-            ))}
-          </div>
-          <Sparkles size={14} className="text-cyan-300 absolute top-2 right-2" />
-        </div>
-      ),
-    },
-  ];
+  useEffect(() => {
+    if (!selectedProject) return;
+    const saved = safeStorage.get<TimelineCheckpoint[]>(
+      `agix_timeline_snapshots_${selectedProject.id}`,
+      []
+    );
+    setCustomSnapshots(saved);
+    setSelectedId("v-active");
+  }, [selectedProject]);
+
+  const checkpoints: TimelineCheckpoint[] = useMemo(() => {
+    const proj = selectedProject;
+    const brand = proj?.name || "Brand";
+    const activePalette =
+      proj?.visualPreview?.palette && proj.visualPreview.palette.length >= 2
+        ? proj.visualPreview.palette
+        : ["#191918", "#8B5CF6", "#D6C7B0", "#F7F7F4"];
+    const headFont = proj?.visualPreview?.fontSpecimen || "Instrument Serif";
+    const bodyFont = proj?.visualPreview?.secondaryFont || "Satoshi";
+
+    const baseline: TimelineCheckpoint[] = [
+      {
+        id: "v-brief",
+        versionLabel: "v0.1",
+        timestamp: "Foundation",
+        title: `${brand} · Brief Discovery`,
+        rationale:
+          proj?.brandBrain?.positioning?.statement ||
+          "Captured initial brand brief and core architectural mood keywords.",
+        dotColor: "#C026D3",
+        glowColor: "rgba(192, 38, 211, 0.55)",
+        palette: ["#191918", "#737373", "#E5E5E0", "#FBFBFA"],
+        fonts: { heading: headFont, body: "Inter" },
+        tags: ["Brand Brain", "Brief"],
+        source: "baseline",
+      },
+      {
+        id: "v-palette",
+        versionLabel: "v0.4",
+        timestamp: "Exploration",
+        title: "Chromatic & Contrast Pass",
+        rationale:
+          "Balanced primary ground against high-luminance accent swatches for editorial legibility.",
+        dotColor: "#38BDF8",
+        glowColor: "rgba(56, 189, 248, 0.55)",
+        palette: [activePalette[0] || "#191918", "#8B5CF6", activePalette[2] || "#D6C7B0", "#F7F7F4"],
+        fonts: { heading: headFont, body: bodyFont },
+        tags: ["Color Lab", "Contrast"],
+        source: "baseline",
+      },
+      {
+        id: "v-active",
+        versionLabel: "v1.0",
+        timestamp: proj?.lastEdited || "Active",
+        title: `${brand} · Live Workspace`,
+        rationale: `Current studio baseline (${proj?.currentFocus || "Direction Refinement"}) with ${
+          proj?.canvasObjects?.length || 0
+        } canvas elements.`,
+        dotColor: "#22D3EE",
+        glowColor: "rgba(34, 211, 238, 0.75)",
+        palette: activePalette,
+        fonts: { heading: headFont, body: bodyFont },
+        tags: [proj?.status || "Active", headFont],
+        source: "baseline",
+      },
+    ];
+
+    const projectVersionIds = new Set(
+      clientReviews
+        .filter((r) => r.projectId === proj?.id)
+        .map((r) => r.versionId)
+    );
+
+    const publishedNodes: TimelineCheckpoint[] = directionVersions
+      .filter((v) => projectVersionIds.has(v.id))
+      .map((v, idx) => {
+        const snapColors: string[] = [];
+        let snapHeading = headFont;
+        let snapBody = bodyFont;
+
+        (v.snapshot?.members || []).forEach((m) => {
+          if (m.type === "color" && m.content?.hex) snapColors.push(m.content.hex);
+          if (m.type === "palette" && Array.isArray(m.content?.colors)) {
+            m.content.colors.forEach((c: any) => c?.hex && snapColors.push(c.hex));
+          }
+          if (m.type === "font" && m.content?.fontFamily) {
+            if (snapHeading === headFont) snapHeading = m.content.fontFamily;
+            else snapBody = m.content.fontFamily;
+          }
+        });
+
+        const verNum = v.versionNumber ?? v.version ?? idx + 1;
+        return {
+          id: v.id,
+          versionLabel: `Rev ${verNum}`,
+          timestamp: new Date(v.createdAt).toLocaleDateString(),
+          title: v.snapshot?.name || `Published Revision #${verNum}`,
+          rationale: v.notes || v.snapshot?.description || "Published snapshot submitted for client review.",
+          dotColor: idx % 2 === 0 ? "#8B5CF6" : "#EC4899",
+          glowColor: "rgba(139, 92, 246, 0.6)",
+          palette: snapColors.length >= 2 ? snapColors.slice(0, 4) : activePalette,
+          fonts: {
+            heading: snapHeading,
+            body: snapBody,
+          },
+          tags: ["Published", v.status],
+          source: "version",
+        };
+      });
+
+    return [...baseline, ...publishedNodes, ...customSnapshots];
+  }, [selectedProject, directionVersions, clientReviews, customSnapshots]);
+
+  const activeNode = checkpoints.find((c) => c.id === selectedId) || checkpoints[checkpoints.length - 1];
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  const handleCaptureSnapshot = () => {
+    if (!selectedProject) return;
+    const count = customSnapshots.length + 1;
+    const snap: TimelineCheckpoint = {
+      id: `snap-${Date.now()}`,
+      versionLabel: `Snap ${count}`,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      title: `${selectedProject.name} Checkpoint #${count}`,
+      rationale: `Captured workspace state (${selectedProject.currentFocus || "Visual Direction"}) cleanly before next iteration.`,
+      dotColor: "#10B981",
+      glowColor: "rgba(16, 185, 129, 0.65)",
+      palette: selectedProject.visualPreview?.palette || ["#191918", "#8B5CF6", "#F7F7F4"],
+      fonts: {
+        heading: selectedProject.visualPreview?.fontSpecimen || "Instrument Serif",
+        body: selectedProject.visualPreview?.secondaryFont || "Satoshi",
+      },
+      tags: ["Captured", `${selectedProject.canvasObjects?.length || 0} Objects`],
+      source: "snapshot",
+    };
+
+    const next = [...customSnapshots, snap];
+    setCustomSnapshots(next);
+    safeStorage.set(`agix_timeline_snapshots_${selectedProject.id}`, next);
+    setSelectedId(snap.id);
+    showToast(`Captured milestone "${snap.title}".`);
+  };
+
+  const handleRestoreCheckpoint = (cp: TimelineCheckpoint) => {
+    if (!selectedProject) return;
+    applyPaletteToProject(selectedProject.id, {
+      name: `${cp.title} Restored`,
+      colors: cp.palette.map((hex, i) => ({
+        hex,
+        label: i === 0 ? "Primary" : i === 1 ? "Accent" : i === 2 ? "Surface" : "Tint",
+      })),
+    });
+    showToast(`Restored "${cp.title}" (${cp.palette.join(" · ")}) to ${selectedProject.name}!`);
+  };
 
   return (
-    <div className="relative space-y-6 max-w-7xl mx-auto">
+    <div className="relative space-y-6 max-w-7xl mx-auto py-2">
       {/* Ambient background caustics */}
       <div className="pointer-events-none absolute -top-24 right-0 -z-10 h-96 w-96 rounded-full bg-gradient-to-bl from-[#8B5CF6]/15 via-[#A855F7]/10 to-transparent blur-3xl opacity-80 dark:from-[#8B5CF6]/25 dark:via-[#38BDF8]/15" />
       <div className="pointer-events-none absolute top-72 -left-20 -z-10 h-80 w-80 rounded-full bg-gradient-to-tr from-[#6366F1]/10 via-[#C084FC]/5 to-transparent blur-3xl opacity-60 dark:from-[#6366F1]/20 dark:via-[#A855F7]/15" />
 
-      {/* ── Page Header (Standard AGIX Pattern) ───────────────────── */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 pb-6 border-b border-black/[0.06] dark:border-white/[0.08]">
-        <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-50/80 dark:bg-white/[0.04] border border-purple-200/60 dark:border-white/[0.08] text-[11px] font-mono text-[#6D28D9] dark:text-[#C4B5FD] mb-3 shadow-2xs backdrop-blur-xs">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#A855F7] shadow-[0_0_8px_#A855F7] animate-pulse" />
-            <History size={12} />
-            <span>Creative Decisions · Historical Overview</span>
-          </div>
-          <h1 className="text-3xl lg:text-4xl font-extrabold tracking-tight text-ink">
-            Timeline at a Glance
-          </h1>
-          <p className="mt-1 text-sm text-ink-secondary dark:text-slate-400">
-            Tracing the pendulum swing from expressive freedom to rigid minimalism and back to digital texture.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-mono text-ink-tertiary">Selected Era:</span>
-          <span className="px-3 py-1 rounded-full bg-stone-100/80 dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.08] text-xs font-mono font-bold text-ink">
-            {eras.find((e) => e.id === selectedEra)?.title}
-          </span>
-        </div>
-      </header>
+      <ProjectSelectorHeader
+        badge="Creative Decisions · Evolution Timeline"
+        badgeIcon={<History size={12} />}
+        title="Creative Evolution Timeline"
+        description="Inspect project decision milestones, palette shifts, published versions, and restore previous studio checkpoints."
+        projects={projects}
+        selectedProject={selectedProject}
+        onSelectProject={(proj) => setSelectedProject(proj)}
+        actions={
+          <button
+            type="button"
+            onClick={handleCaptureSnapshot}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-[#191918] via-[#241B35] to-[#191918] dark:from-[#8B5CF6] dark:via-[#6366F1] dark:to-[#38BDF8] text-white text-xs font-semibold shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+          >
+            <Plus size={13} />
+            <span>Capture Snapshot</span>
+          </button>
+        }
+      />
 
       {toastMsg && (
-        <div className="bg-emerald-500/10 border border-emerald-500/25 px-4 py-2.5 rounded-2xl text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2 shadow-2xs animate-fade-in">
+        <div className="bg-emerald-500/10 border border-emerald-500/25 px-4 py-2.5 rounded-2xl text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2 shadow-2xs">
           <Check size={14} className="text-emerald-500" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* ── Main Connected Spine & Era Cards Canvas (Merged with Web UI) ── */}
-      <div className="rounded-[24px] border border-border-subtle bg-surface shadow-subtle p-8 space-y-10 relative overflow-hidden">
-        {/* Horizontal Center Spine Line */}
-        <div className="absolute left-12 right-12 top-1/2 -translate-y-1/2 h-0.5 bg-stone-200 dark:bg-white/10 pointer-events-none hidden md:block" />
+      {/* Horizontal Connected Timeline Spine */}
+      <div className="rounded-[24px] border border-border-subtle bg-surface shadow-subtle p-6 sm:p-8 space-y-8 relative overflow-hidden">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-mono uppercase tracking-widest text-ink-tertiary">
+            {checkpoints.length} Project Checkpoints
+          </span>
+          <span className="text-xs font-mono text-[#8B5CF6] font-bold">
+            Active Focus: {activeNode?.versionLabel}
+          </span>
+        </div>
 
-        {/* 4 Connected Era Nodes Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 relative z-10">
-          {eras.map((era) => {
-            const isSelected = selectedEra === era.id;
-
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 relative z-10">
+          {checkpoints.map((cp) => {
+            const isSelected = activeNode?.id === cp.id;
             return (
               <div
-                key={era.id}
-                onClick={() => setSelectedEra(era.id)}
-                className="relative flex flex-col items-center cursor-pointer transition-transform hover:scale-102"
+                key={cp.id}
+                onClick={() => setSelectedId(cp.id)}
+                className={`rounded-2xl p-4 bg-stone-50 dark:bg-[#11131C] border cursor-pointer transition-all hover:scale-[1.01] flex flex-col justify-between gap-3 ${
+                  isSelected
+                    ? "border-[#8B5CF6] ring-2 ring-[#8B5CF6]/25 shadow-md"
+                    : "border-border-subtle hover:border-black/20 dark:hover:border-white/20"
+                }`}
               >
-                {/* TOP POSITION CARD */}
-                {era.position === "top" ? (
-                  <div className="w-full mb-0 md:mb-10 flex flex-col items-center">
-                    {/* The Card */}
-                    <div
-                      className={`w-full rounded-2xl bg-stone-50 dark:bg-[#11131C] border transition-all duration-300 overflow-hidden shadow-subtle ${
-                        isSelected
-                          ? "border-[#8B5CF6] ring-2 ring-[#8B5CF6]/20 shadow-md"
-                          : "border-border-subtle hover:border-black/20 dark:hover:border-white/20"
-                      }`}
-                    >
-                      {era.graphic}
-                      <div className="p-4 space-y-3">
-                        <div>
-                          <h4 className="text-sm font-bold text-ink">{era.title}</h4>
-                          <span className="text-[9px] font-mono tracking-widest text-ink-tertiary uppercase block">
-                            {era.subtitle}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {era.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-2 py-0.5 rounded-full text-[9px] font-mono bg-stone-200/60 dark:bg-white/5 border border-border-subtle text-ink-secondary"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Vertical Connecting Stem */}
-                    <div
-                      className="w-0.5 h-8 border-l border-dashed my-1 hidden md:block"
-                      style={{ borderColor: era.dotColor }}
-                    />
-
-                    {/* Central Glowing Dot along the spine */}
-                    <div
-                      className="h-4 w-4 rounded-full border-2 border-white flex items-center justify-center transition-transform my-2"
-                      style={{
-                        backgroundColor: era.dotColor,
-                        boxShadow: `0 0 14px ${era.glowColor}`,
-                      }}
-                    />
-
-                    {/* Date label below dot */}
-                    <div className="text-center">
-                      <span className="text-[10px] font-mono text-ink-tertiary block">
-                        {era.subPeriod}
-                      </span>
-                      <span className="text-sm font-extrabold text-ink">{era.period}</span>
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-stone-200/70 dark:bg-white/[0.08] text-ink font-bold">
+                      {cp.versionLabel}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-mono text-ink-tertiary">{cp.timestamp}</span>
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{
+                          backgroundColor: cp.dotColor,
+                          boxShadow: `0 0 10px ${cp.glowColor}`,
+                        }}
+                      />
                     </div>
                   </div>
-                ) : (
-                  /* BOTTOM POSITION CARD */
-                  <div className="w-full mt-0 md:mt-10 flex flex-col items-center">
-                    {/* Date label above dot */}
-                    <div className="text-center mb-1">
-                      <span className="text-sm font-extrabold text-ink">{era.period}</span>
-                      <span className="text-[10px] font-mono text-ink-tertiary block">
-                        {era.subPeriod}
-                      </span>
-                    </div>
 
-                    {/* Central Glowing Dot along the spine */}
-                    <div
-                      className="h-4 w-4 rounded-full border-2 border-white flex items-center justify-center transition-transform my-2"
-                      style={{
-                        backgroundColor: era.dotColor,
-                        boxShadow: `0 0 14px ${era.glowColor}`,
-                      }}
-                    />
-
-                    {/* Vertical Connecting Stem */}
-                    <div
-                      className="w-0.5 h-8 border-l border-dashed my-1 hidden md:block"
-                      style={{ borderColor: era.dotColor }}
-                    />
-
-                    {/* The Card */}
-                    <div
-                      className={`w-full rounded-2xl bg-stone-50 dark:bg-[#11131C] border transition-all duration-300 overflow-hidden shadow-subtle ${
-                        isSelected
-                          ? "border-[#8B5CF6] ring-2 ring-[#8B5CF6]/20 shadow-md"
-                          : "border-border-subtle hover:border-black/20 dark:hover:border-white/20"
-                      }`}
-                    >
-                      {era.graphic}
-                      <div className="p-4 space-y-3">
-                        <div>
-                          <h4 className="text-sm font-bold text-ink">{era.title}</h4>
-                          <span className="text-[9px] font-mono tracking-widest text-ink-tertiary uppercase block">
-                            {era.subtitle}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {era.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-2 py-0.5 rounded-full text-[9px] font-mono bg-stone-200/60 dark:bg-white/5 border border-border-subtle text-ink-secondary"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
+                  {/* Mini Palette Preview Strip */}
+                  <div className="grid grid-cols-4 gap-1 h-6 rounded-lg overflow-hidden border border-black/10">
+                    {cp.palette.slice(0, 4).map((hx, idx) => (
+                      <div key={`${cp.id}-${idx}`} style={{ backgroundColor: hx }} title={hx} />
+                    ))}
                   </div>
-                )}
+
+                  <div>
+                    <h4 className="text-xs font-bold text-ink line-clamp-1">{cp.title}</h4>
+                    <p className="text-[11px] text-ink-secondary line-clamp-2 mt-0.5 leading-snug">
+                      {cp.rationale}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1 pt-2 border-t border-border-subtle/70">
+                  {cp.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-2 py-0.5 rounded-full text-[9px] font-mono bg-white dark:bg-white/[0.05] border border-border-subtle text-ink-tertiary"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
               </div>
             );
           })}
         </div>
 
-        {/* ── Bottom Legend (matching Image 6) ────────────────────────── */}
-        <div className="pt-6 border-t border-border-subtle flex flex-wrap items-center justify-center gap-8 text-[11px] font-mono uppercase tracking-widest">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#C026D3] shadow-[0_0_8px_#C026D3]" />
-            <span className="text-ink-secondary">ERA OF PLAY</span>
+        {/* Selected Checkpoint Inspector & Restore Panel */}
+        {activeNode && (
+          <div className="rounded-2xl border border-border-subtle bg-stone-50/70 dark:bg-white/[0.03] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
+              <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                <Sparkles size={14} className="text-[#8B5CF6]" />
+                <span>{activeNode.title}</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-purple-500/10 text-[#6D28D9] dark:text-[#C4B5FD]">
+                  {activeNode.versionLabel} · {activeNode.source}
+                </span>
+              </div>
+              <p className="text-xs text-ink-secondary leading-relaxed">{activeNode.rationale}</p>
+              <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] font-mono text-ink-tertiary">
+                <span className="inline-flex items-center gap-1.5">
+                  <Palette size={12} className="text-[#EC4899]" />
+                  {activeNode.palette.join(" · ")}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <TypeIcon size={12} className="text-[#38BDF8]" />
+                  {activeNode.fonts.heading} + {activeNode.fonts.body}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleRestoreCheckpoint(activeNode)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#6366F1] text-white text-xs font-semibold shadow-sm hover:opacity-95 transition-opacity shrink-0 cursor-pointer"
+            >
+              <RotateCcw size={13} />
+              <span>Restore Checkpoint to Project</span>
+            </button>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#38BDF8] shadow-[0_0_8px_#38BDF8]" />
-            <span className="text-ink-secondary">WIKIPEDIA ERA</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-stone-400 dark:bg-white shadow-[0_0_8px_rgba(200,200,200,0.5)]" />
-            <span className="text-ink-secondary">MINIMALISM</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#22D3EE] shadow-[0_0_8px_#22D3EE]" />
-            <span className="text-ink-secondary">NOW</span>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

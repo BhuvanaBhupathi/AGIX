@@ -1,45 +1,138 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Sparkles,
-  Droplet,
-  Shield,
-  Leaf,
-  Layers,
-  Heart,
-  FlaskConical,
   Sun,
   Moon,
   Copy,
   Check,
-  Download,
-  ExternalLink,
+  Globe,
+  Smartphone,
+  CreditCard,
+  Package,
+  Instagram,
+  Frame,
+  Presentation,
+  Mail,
+  LayoutGrid,
 } from "lucide-react";
 import { useProjects } from "@/lib/projects-context";
+import { BrandProject } from "@/lib/data";
+import { ProjectSelectorHeader } from "@/components/intelligence/ProjectSelectorHeader";
+
+type MockupKey =
+  | "all"
+  | "website"
+  | "mobile"
+  | "cards"
+  | "packaging"
+  | "social"
+  | "poster"
+  | "slides"
+  | "stationery";
+
+const MOCKUP_TABS: { id: MockupKey; label: string; icon: React.ComponentType<any> }[] = [
+  { id: "all", label: "All 8 Mockups", icon: LayoutGrid },
+  { id: "website", label: "1. Website", icon: Globe },
+  { id: "mobile", label: "2. Mobile App", icon: Smartphone },
+  { id: "cards", label: "3. Business Cards", icon: CreditCard },
+  { id: "packaging", label: "4. Packaging", icon: Package },
+  { id: "social", label: "5. Social Media", icon: Instagram },
+  { id: "poster", label: "6. Exhibition Poster", icon: Frame },
+  { id: "slides", label: "7. Pitch Slide", icon: Presentation },
+  { id: "stationery", label: "8. Stationery", icon: Mail },
+];
 
 export default function BrandInTheWildPage() {
+  return (
+    <React.Suspense fallback={<div className="p-8 text-xs text-ink-tertiary">Loading Brand in the Wild...</div>}>
+      <BrandInTheWildView />
+    </React.Suspense>
+  );
+}
+
+function BrandInTheWildView() {
+  const searchParams = useSearchParams();
+  const requestedProjectId = searchParams.get("projectId") || searchParams.get("project");
   const { projects } = useProjects();
+
+  const [selectedProject, setSelectedProject] = useState<BrandProject | null>(() => {
+    if (requestedProjectId) {
+      const found = projects.find((p) => p.id === requestedProjectId);
+      if (found) return found;
+    }
+    return projects.length > 0 ? projects[0] : null;
+  });
+
+  useEffect(() => {
+    if (!selectedProject && projects.length > 0) {
+      const match = requestedProjectId
+        ? projects.find((p) => p.id === requestedProjectId)
+        : null;
+      setSelectedProject(match || projects[0]);
+    }
+  }, [projects, selectedProject, requestedProjectId]);
+
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [activeBrand, setActiveBrand] = useState<"velora" | "active">("velora");
+  const [activeFilter, setActiveFilter] = useState<MockupKey>("all");
   const [copied, setCopied] = useState(false);
 
-  const activeProject = projects[0];
+  // Live editable brand preview overrides
+  const [customHeadline, setCustomHeadline] = useState("");
+  const [customNarrative, setCustomNarrative] = useState("");
+  const [customCta, setCustomCta] = useState("Explore Collection");
+  const [customAccent, setCustomAccent] = useState("");
 
-  const palette = [
-    { name: "Gold", hex: "#C8A46B" },
-    { name: "Cream", hex: "#F5EFE6" },
-    { name: "Pearl", hex: "#FBF8F3" },
-    { name: "Taupe", hex: "#6E5E52" },
-    { name: "Obsidian", hex: "#2B2B2B" },
-  ];
+  // Sync defaults cleanly when switching project
+  useEffect(() => {
+    if (!selectedProject) return;
+    setCustomHeadline(
+      selectedProject.brandBrain?.story?.coreIdea ||
+        `Crafted clarity for ${selectedProject.name}.`
+    );
+    setCustomNarrative(
+      selectedProject.brandBrain?.positioning?.statement ||
+        `${selectedProject.name} unites material permanence and architectural restraint across digital and physical experiences.`
+    );
+    setCustomAccent(selectedProject.visualPreview?.palette?.[1] || "#C8A46B");
+  }, [selectedProject]);
+
+  const brandName = selectedProject?.name || "ORBLINN";
+  const monogram = selectedProject?.visualPreview?.monogram || brandName[0] || "O";
+  const tagline = selectedProject?.tagline || "ARCHITECTURAL IDENTITY";
+  const headFont = selectedProject?.visualPreview?.fontSpecimen || "Instrument Serif";
+  const bodyFont = selectedProject?.visualPreview?.secondaryFont || "Satoshi";
+  const rawPalette =
+    selectedProject?.visualPreview?.palette && selectedProject.visualPreview.palette.length >= 2
+      ? selectedProject.visualPreview.palette
+      : ["#191918", "#C8A46B", "#E6DFD3", "#FBF8F3"];
+
+  const accent = customAccent || rawPalette[1] || "#C8A46B";
+  const ground = isDarkMode ? "#10121A" : "#F9F7F2";
+  const surfaceCard = isDarkMode ? "#171A26" : "#FFFFFF";
+  const inkColor = isDarkMode ? "#F8FAFC" : "#222220";
+  const mutedInk = isDarkMode ? "#94A3B8" : "#6B675E";
 
   const handleCopyTokens = () => {
-    const tokens = `/* VELORA Design System Tokens */\n--velora-gold: #C8A46B;\n--velora-cream: #F5EFE6;\n--velora-pearl: #FBF8F3;\n--velora-taupe: #6E5E52;\n--velora-obsidian: #2B2B2B;\n--font-headline: 'Instrument Serif', 'Playfair Display', serif;\n--font-body: 'Satoshi', 'Inter', sans-serif;`;
-    navigator.clipboard.writeText(tokens);
+    const tokens = [
+      `/* ${brandName} Brand-in-the-Wild Design Tokens */`,
+      `--brand-primary: ${rawPalette[0] || "#191918"};`,
+      `--brand-accent: ${accent};`,
+      `--brand-surface: ${ground};`,
+      `--font-headline: '${headFont}', serif;`,
+      `--font-body: '${bodyFont}', sans-serif;`,
+    ].join("\n");
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(tokens).catch(() => {});
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+
+  const showSection = (id: Exclude<MockupKey, "all">) =>
+    activeFilter === "all" || activeFilter === id;
 
   return (
     <div className="relative space-y-6 max-w-7xl mx-auto py-2">
@@ -47,367 +140,482 @@ export default function BrandInTheWildPage() {
       <div className="pointer-events-none absolute -top-24 right-0 -z-10 h-96 w-96 rounded-full bg-gradient-to-bl from-[#8B5CF6]/15 via-[#A855F7]/10 to-transparent blur-3xl opacity-80 dark:from-[#8B5CF6]/25 dark:via-[#38BDF8]/15" />
       <div className="pointer-events-none absolute top-72 -left-20 -z-10 h-80 w-80 rounded-full bg-gradient-to-tr from-[#6366F1]/10 via-[#C084FC]/5 to-transparent blur-3xl opacity-60 dark:from-[#6366F1]/20 dark:via-[#A855F7]/15" />
 
-      {/* ── Page Header (Standard AGIX Pattern) ───────────────────── */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 pb-6 border-b border-black/[0.06] dark:border-white/[0.08]">
-        <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-50/80 dark:bg-white/[0.04] border border-purple-200/60 dark:border-white/[0.08] text-[11px] font-mono text-[#6D28D9] dark:text-[#C4B5FD] mb-3 shadow-2xs backdrop-blur-xs">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#A855F7] shadow-[0_0_8px_#A855F7] animate-pulse" />
-            <Sparkles size={12} />
-            <span>Delivery · Brand In The Wild</span>
-          </div>
-          <h1 className="text-3xl lg:text-4xl font-extrabold tracking-tight text-ink">
-            Brand In The Wild
-          </h1>
-          <p className="mt-1 text-sm text-ink-secondary dark:text-slate-400">
-            Real-world identity applications across packaging, typography, luxury collateral, and tactile materials.
-          </p>
-        </div>
+      <ProjectSelectorHeader
+        badge="Delivery · Brand In The Wild"
+        badgeIcon={<Sparkles size={12} />}
+        title="Brand In The Wild (8 Contexts)"
+        description="Live customizable mockups applying your active project's palette, monogram, copy, and typography across 8 real-world touchpoints."
+        projects={projects}
+        selectedProject={selectedProject}
+        onSelectProject={(proj) => setSelectedProject(proj)}
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1 bg-stone-100/80 dark:bg-white/[0.04] p-1 rounded-full border border-black/[0.04] dark:border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => setIsDarkMode(false)}
+                className={`px-3 py-1.5 rounded-full text-xs flex items-center gap-1.5 font-medium transition-all cursor-pointer ${
+                  !isDarkMode ? "bg-white text-ink shadow-xs font-semibold" : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <Sun size={13} />
+                <span>Warm Sand</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsDarkMode(true)}
+                className={`px-3 py-1.5 rounded-full text-xs flex items-center gap-1.5 font-medium transition-all cursor-pointer ${
+                  isDarkMode ? "bg-stone-800 text-white shadow-xs font-semibold" : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <Moon size={13} />
+                <span>Obsidian</span>
+              </button>
+            </div>
 
-        <div className="flex items-center gap-3">
-          {/* Light / Dark Mode Canvas Specimen Switcher */}
-          <div className="flex items-center gap-1 bg-stone-100/80 dark:bg-white/[0.04] p-1 rounded-full border border-black/[0.04] dark:border-white/[0.08]">
             <button
-              onClick={() => setIsDarkMode(false)}
-              className={`px-3 py-1.5 rounded-full text-xs flex items-center gap-1.5 font-medium transition-all ${
-                !isDarkMode
-                  ? "bg-white text-ink shadow-xs font-semibold"
-                  : "text-ink-secondary hover:text-ink"
+              type="button"
+              onClick={handleCopyTokens}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-[#191918] via-[#241B35] to-[#191918] dark:from-[#8B5CF6] dark:via-[#6366F1] dark:to-[#38BDF8] text-white text-xs font-medium shadow-sm cursor-pointer"
+            >
+              {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+              <span>{copied ? "Tokens Copied" : "Copy Tokens"}</span>
+            </button>
+          </div>
+        }
+      />
+
+      {/* Live Inline Customization Controls */}
+      <div className="rounded-2xl border border-border-subtle bg-surface p-4 grid grid-cols-1 md:grid-cols-4 gap-3 shadow-2xs">
+        <div className="space-y-1">
+          <label className="text-[10px] font-mono uppercase tracking-wider text-ink-tertiary block">
+            Headline Copy
+          </label>
+          <input
+            type="text"
+            value={customHeadline}
+            onChange={(e) => setCustomHeadline(e.target.value)}
+            className="w-full px-3 py-1.5 rounded-xl bg-stone-50 dark:bg-white/[0.04] border border-border-subtle text-xs text-ink focus:outline-none focus:border-[#8B5CF6]"
+          />
+        </div>
+        <div className="space-y-1 md:col-span-2">
+          <label className="text-[10px] font-mono uppercase tracking-wider text-ink-tertiary block">
+            Brand Narrative
+          </label>
+          <input
+            type="text"
+            value={customNarrative}
+            onChange={(e) => setCustomNarrative(e.target.value)}
+            className="w-full px-3 py-1.5 rounded-xl bg-stone-50 dark:bg-white/[0.04] border border-border-subtle text-xs text-ink focus:outline-none focus:border-[#8B5CF6]"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <label className="text-[10px] font-mono uppercase tracking-wider text-ink-tertiary block">
+              CTA Text
+            </label>
+            <input
+              type="text"
+              value={customCta}
+              onChange={(e) => setCustomCta(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl bg-stone-50 dark:bg-white/[0.04] border border-border-subtle text-xs text-ink focus:outline-none focus:border-[#8B5CF6]"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-mono uppercase tracking-wider text-ink-tertiary block">
+              Accent Override
+            </label>
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-stone-50 dark:bg-white/[0.04] border border-border-subtle">
+              <input
+                aria-label="Accent color override"
+                type="color"
+                value={/^#[0-9A-Fa-f]{6}$/.test(accent) ? accent : "#C8A46B"}
+                onChange={(e) => setCustomAccent(e.target.value.toUpperCase())}
+                className="h-5 w-6 rounded cursor-pointer border-0 bg-transparent"
+              />
+              <span className="text-[10px] font-mono text-ink truncate">{accent}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Context Filter Pills (All 8 or Individual Context) */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {MOCKUP_TABS.map((t) => {
+          const Icon = t.icon;
+          const active = activeFilter === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveFilter(t.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer border ${
+                active
+                  ? "bg-ink text-paper border-ink shadow-xs"
+                  : "bg-surface text-ink-secondary border-border-subtle hover:text-ink"
               }`}
             >
-              <Sun size={13} />
-              <span>Warm Sand</span>
+              <Icon size={12} />
+              <span>{t.label}</span>
             </button>
-            <button
-              onClick={() => setIsDarkMode(true)}
-              className={`px-3 py-1.5 rounded-full text-xs flex items-center gap-1.5 font-medium transition-all ${
-                isDarkMode
-                  ? "bg-stone-800 text-white shadow-xs font-semibold"
-                  : "text-ink-secondary hover:text-ink"
-              }`}
-            >
-              <Moon size={13} />
-              <span>Obsidian</span>
-            </button>
-          </div>
+          );
+        })}
+      </div>
 
-          <button
-            onClick={handleCopyTokens}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-[#191918] via-[#241B35] to-[#191918] dark:from-[#8B5CF6] dark:via-[#6366F1] dark:to-[#38BDF8] hover:from-[#2E1A47] hover:to-[#1E1130] text-white text-xs font-medium transition-all shadow-sm hover:shadow-[0_8px_20px_rgba(139,92,246,0.3)] shrink-0"
-          >
-            {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} className="text-purple-300 dark:text-white" />}
-            <span>{copied ? "Tokens Copied" : "Copy Identity Tokens"}</span>
-          </button>
-        </div>
-      </header>
-
-      {/* ── Luxury Brand Identity Canvas (matching Image 7) ──────────── */}
+      {/* 8 Mockup Grid Canvas */}
       <div
-        className={`w-full rounded-3xl p-8 sm:p-12 shadow-2xl border transition-all duration-300 font-sans select-none overflow-hidden ${
-          isDarkMode
-            ? "bg-[#10121A] text-white border-white/10"
-            : "bg-[#F9F7F2] text-[#2B2B2B] border-black/[0.08]"
-        }`}
+        className="w-full rounded-3xl p-6 sm:p-8 shadow-xl border transition-colors duration-300 grid grid-cols-1 lg:grid-cols-2 gap-6"
+        style={{
+          backgroundColor: ground,
+          color: inkColor,
+          borderColor: isDarkMode ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)",
+        }}
       >
-        <div className="space-y-10">
-          {/* ── Main Top Grid: 3 Major Sections (Left Identity, Center Logo/Type, Right Packaging) ── */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* 1. LEFT SECTION: BRAND IDENTITY & PALETTE & VISUAL STYLE (5 cols) */}
-            <div className="lg:col-span-4 space-y-8 pr-0 lg:pr-6 border-b lg:border-b-0 lg:border-r border-current/10 pb-8 lg:pb-0">
-              {/* Brand Identity Header */}
-              <div className="space-y-3">
-                <span className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60 block">
-                  BRAND IDENTITY
-                </span>
-                <h1 className="text-4xl sm:text-5xl font-serif tracking-[0.18em] uppercase font-light">
-                  VELORA
-                </h1>
-                <div className="flex items-center gap-2 text-xs font-serif tracking-[0.25em] opacity-80 uppercase">
-                  <span>✦</span>
-                  <span>LUXURY SKINCARE</span>
-                  <span>✦</span>
+        {/* 1. WEBSITE LANDING PAGE */}
+        {showSection("website") && (
+          <section
+            className="rounded-2xl border p-5 flex flex-col justify-between gap-4 shadow-md"
+            style={{ backgroundColor: surfaceCard, borderColor: `${inkColor}1A` }}
+          >
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-60">
+              <span>01 · Website Landing Page</span>
+              <span>{headFont}</span>
+            </div>
+            <div className="rounded-xl border p-5 space-y-4" style={{ backgroundColor: ground, borderColor: `${inkColor}14` }}>
+              <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: `${inkColor}12` }}>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="h-6 w-6 rounded-full flex items-center justify-center font-serif text-xs font-bold text-white"
+                    style={{ backgroundColor: accent }}
+                  >
+                    {monogram}
+                  </span>
+                  <span className="text-xs font-extrabold tracking-widest uppercase">{brandName}</span>
                 </div>
-                <p className="text-xs leading-relaxed opacity-75 max-w-sm pt-2">
-                  VELORA is luxury skincare crafted to enhance your natural glow. Simple. Effective. Timeless.
+                <div className="flex gap-3 text-[10px] font-mono" style={{ color: mutedInk }}>
+                  <span>Studio</span>
+                  <span>Work</span>
+                  <span>Contact</span>
+                </div>
+              </div>
+              <div className="space-y-2 py-2">
+                <span className="text-[9px] font-mono uppercase tracking-[0.2em]" style={{ color: accent }}>
+                  {tagline}
+                </span>
+                <h3 className="text-xl font-bold tracking-tight leading-snug">{customHeadline}</h3>
+                <p className="text-[11px] leading-relaxed line-clamp-2" style={{ color: mutedInk }}>
+                  {customNarrative}
+                </p>
+                <div className="pt-1">
+                  <span
+                    className="inline-block px-3.5 py-1.5 rounded-full text-[10px] font-bold text-white shadow-sm"
+                    style={{ backgroundColor: accent }}
+                  >
+                    {customCta}
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t" style={{ borderColor: `${inkColor}12` }}>
+                {["Precision Craft", "Adaptive Tone", "Global System"].map((feat) => (
+                  <div key={feat} className="p-2 rounded-lg border text-[9px] font-mono" style={{ borderColor: `${inkColor}12` }}>
+                    <span className="block h-1.5 w-4 rounded-full mb-1" style={{ backgroundColor: accent }} />
+                    {feat}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 2. MOBILE APPLICATION */}
+        {showSection("mobile") && (
+          <section
+            className="rounded-2xl border p-5 flex flex-col justify-between gap-4 shadow-md"
+            style={{ backgroundColor: surfaceCard, borderColor: `${inkColor}1A` }}
+          >
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-60">
+              <span>02 · Mobile Application</span>
+              <span>iOS · Android Frame</span>
+            </div>
+            <div className="flex items-center justify-center py-2">
+              <div
+                className="w-56 rounded-[28px] border-4 p-3.5 shadow-xl space-y-3"
+                style={{ backgroundColor: ground, borderColor: `${inkColor}25` }}
+              >
+                <div className="flex items-center justify-between text-[9px] font-mono" style={{ color: mutedInk }}>
+                  <span>9:41</span>
+                  <span className="h-1.5 w-10 rounded-full" style={{ backgroundColor: `${inkColor}25` }} />
+                  <span>5G</span>
+                </div>
+                <div className="rounded-2xl p-3 text-white space-y-1.5" style={{ backgroundColor: accent }}>
+                  <span className="text-[8px] font-mono uppercase opacity-80">{brandName} Pass</span>
+                  <p className="text-xs font-bold leading-snug">{customHeadline}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-2 rounded-xl border text-center" style={{ borderColor: `${inkColor}15` }}>
+                    <span className="text-sm font-extrabold block">98%</span>
+                    <span className="text-[8px] font-mono" style={{ color: mutedInk }}>COHERENCE</span>
+                  </div>
+                  <div className="p-2 rounded-xl border text-center" style={{ borderColor: `${inkColor}15` }}>
+                    <span className="text-sm font-extrabold block">{rawPalette.length}</span>
+                    <span className="text-[8px] font-mono" style={{ color: mutedInk }}>SWATCHES</span>
+                  </div>
+                </div>
+                <div className="flex justify-around pt-2 border-t text-[9px] font-mono" style={{ borderColor: `${inkColor}12`, color: mutedInk }}>
+                  <span style={{ color: accent, fontWeight: 700 }}>Home</span>
+                  <span>Lookbook</span>
+                  <span>Profile</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 3. LUXURY BUSINESS CARDS */}
+        {showSection("cards") && (
+          <section
+            className="rounded-2xl border p-5 flex flex-col justify-between gap-4 shadow-md"
+            style={{ backgroundColor: surfaceCard, borderColor: `${inkColor}1A` }}
+          >
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-60">
+              <span>03 · Luxury Business Cards</span>
+              <span>Front & Back Tactile</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-3">
+              {/* Front Card */}
+              <div
+                className="aspect-[1.75/1] rounded-xl p-4 flex flex-col justify-between shadow-lg border"
+                style={{ backgroundColor: rawPalette[0] || "#191918", color: "#FFFFFF", borderColor: "rgba(255,255,255,0.12)" }}
+              >
+                <span className="text-[8px] font-mono uppercase tracking-[0.25em]" style={{ color: accent }}>
+                  {tagline}
+                </span>
+                <div className="flex items-end justify-between">
+                  <span className="text-lg font-serif tracking-[0.18em] uppercase">{brandName}</span>
+                  <span
+                    className="h-7 w-7 rounded-full border flex items-center justify-center font-serif text-xs"
+                    style={{ borderColor: accent, color: accent }}
+                  >
+                    {monogram}
+                  </span>
+                </div>
+              </div>
+              {/* Back Card */}
+              <div
+                className="aspect-[1.75/1] rounded-xl p-4 flex flex-col justify-between shadow-md border"
+                style={{ backgroundColor: ground, color: inkColor, borderColor: `${inkColor}20` }}
+              >
+                <div className="flex justify-between items-start">
+                  <span className="text-xs font-bold tracking-widest uppercase">{brandName}</span>
+                  <span className="text-xs" style={{ color: accent }}>✦</span>
+                </div>
+                <div className="text-[9px] font-mono space-y-0.5" style={{ color: mutedInk }}>
+                  <p>studio@{brandName.toLowerCase().replace(/\s+/g, "")}.design</p>
+                  <p>{brandName.toLowerCase().replace(/\s+/g, "")}.studio</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 4. PRODUCT PACKAGING */}
+        {showSection("packaging") && (
+          <section
+            className="rounded-2xl border p-5 flex flex-col justify-between gap-4 shadow-md"
+            style={{ backgroundColor: surfaceCard, borderColor: `${inkColor}1A` }}
+          >
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-60">
+              <span>04 · Product Packaging</span>
+              <span>Bottle · Box · Pedestal</span>
+            </div>
+            <div
+              className="relative rounded-2xl p-6 flex items-end justify-center gap-6 overflow-hidden border"
+              style={{ backgroundColor: ground, borderColor: `${inkColor}15` }}
+            >
+              <div className="w-16 h-28 rounded-2xl border border-white/50 bg-white/30 backdrop-blur-md shadow-xl p-2 flex flex-col justify-between items-center text-center">
+                <div className="w-6 h-4 rounded-t-md -mt-4 shadow" style={{ backgroundColor: accent }} />
+                <span className="text-[8px] font-serif tracking-widest font-bold uppercase text-[#222]">
+                  {brandName}
+                </span>
+                <span className="text-[6px] font-mono text-[#555]">50 ML</span>
+              </div>
+
+              <div
+                className="w-24 h-40 rounded-xl border shadow-2xl p-3 flex flex-col justify-between"
+                style={{ backgroundColor: rawPalette[2] || "#F4EFE6", borderColor: `${accent}66`, color: "#191918" }}
+              >
+                <span className="text-[7px] font-mono opacity-60 text-right">NO. 01</span>
+                <div className="text-center space-y-1">
+                  <p className="text-xs font-serif tracking-[0.16em] font-bold uppercase">{brandName}</p>
+                  <p className="text-[6px] font-mono uppercase opacity-70">{tagline}</p>
+                </div>
+                <span className="text-[6px] font-mono text-center opacity-60 border-t border-black/10 pt-1">
+                  EDITION 01
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 5. SOCIAL MEDIA POSTS */}
+        {showSection("social") && (
+          <section
+            className="rounded-2xl border p-5 flex flex-col justify-between gap-4 shadow-md"
+            style={{ backgroundColor: surfaceCard, borderColor: `${inkColor}1A` }}
+          >
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-60">
+              <span>05 · Social Media Posts</span>
+              <span>Square 1:1 & Story 9:16</span>
+            </div>
+            <div className="grid grid-cols-12 gap-3 items-center">
+              <div
+                className="col-span-7 aspect-square rounded-xl p-4 flex flex-col justify-between text-white shadow-md"
+                style={{ backgroundColor: accent }}
+              >
+                <span className="text-[8px] font-mono uppercase opacity-80">Instagram Post</span>
+                <p className="text-sm font-bold leading-snug">{customHeadline}</p>
+                <span className="text-[8px] font-mono uppercase tracking-widest">{brandName}</span>
+              </div>
+              <div
+                className="col-span-5 aspect-[9/16] max-h-48 rounded-xl p-3 flex flex-col justify-between border shadow-md mx-auto w-full"
+                style={{ backgroundColor: rawPalette[0] || "#191918", color: "#FFFFFF", borderColor: `${accent}66` }}
+              >
+                <span className="text-[7px] font-mono uppercase" style={{ color: accent }}>
+                  Story
+                </span>
+                <div className="space-y-1">
+                  <span className="text-base font-serif">{monogram}</span>
+                  <p className="text-[9px] leading-tight opacity-85 line-clamp-3">{customNarrative}</p>
+                </div>
+                <span className="text-[7px] font-mono px-2 py-1 rounded-full text-center text-white" style={{ backgroundColor: accent }}>
+                  {customCta}
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 6. EXHIBITION POSTERS */}
+        {showSection("poster") && (
+          <section
+            className="rounded-2xl border p-5 flex flex-col justify-between gap-4 shadow-md"
+            style={{ backgroundColor: surfaceCard, borderColor: `${inkColor}1A` }}
+          >
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-60">
+              <span>06 · Exhibition Poster</span>
+              <span>Architectural Format</span>
+            </div>
+            <div
+              className="rounded-xl border p-6 flex flex-col justify-between min-h-48 relative overflow-hidden"
+              style={{ backgroundColor: rawPalette[0] || "#191918", color: "#FFFFFF", borderColor: "rgba(255,255,255,0.12)" }}
+            >
+              <div className="flex justify-between text-[8px] font-mono opacity-60">
+                <span>+ 48.8566° N / GRID 12</span>
+                <span>{headFont}</span>
+              </div>
+              <div className="my-4 space-y-1 relative z-10">
+                <h4 className="text-2xl font-serif tracking-[0.2em] uppercase">{brandName}</h4>
+                <p className="text-[10px] font-mono" style={{ color: accent }}>
+                  {customHeadline}
                 </p>
               </div>
-
-              {/* Color Palette */}
-              <div className="space-y-3">
-                <span className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60 block">
-                  COLOR PALETTE
-                </span>
-                <div className="flex items-center gap-2.5">
-                  {palette.map((c) => (
-                    <div key={c.hex} className="flex-1 space-y-1.5">
-                      <div
-                        className="h-14 w-full rounded-md border border-black/10 shadow-xs"
-                        style={{ backgroundColor: c.hex }}
-                      />
-                      <span className="text-[9px] font-mono opacity-60 block text-center">
-                        {c.hex}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Visual Style (4 square photo mood vignettes) */}
-              <div className="space-y-3">
-                <span className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60 block">
-                  VISUAL STYLE
-                </span>
-                <div className="grid grid-cols-4 gap-2">
-                  {/* Vignette 1: Dropper */}
-                  <div className="aspect-square rounded-md overflow-hidden bg-[#E8E1D5] relative flex items-center justify-center">
-                    <Droplet size={18} className="text-[#C8A46B] opacity-75" />
-                  </div>
-                  {/* Vignette 2: Candle */}
-                  <div className="aspect-square rounded-md overflow-hidden bg-[#D8CFBF] relative flex items-center justify-center">
-                    <span className="text-xs font-serif text-[#6E5E52]">🕯</span>
-                  </div>
-                  {/* Vignette 3: Botanical */}
-                  <div className="aspect-square rounded-md overflow-hidden bg-[#E0D8CB] relative flex items-center justify-center">
-                    <Leaf size={18} className="text-[#8FA282] opacity-75" />
-                  </div>
-                  {/* Vignette 4: Silk texture */}
-                  <div className="aspect-square rounded-md overflow-hidden bg-[#ECE6DC] relative flex items-center justify-center">
-                    <Sparkles size={16} className="text-[#C8A46B] opacity-75" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Feature Benefit Icons Row */}
-              <div className="grid grid-cols-5 gap-1 pt-2 border-t border-current/10 text-center">
-                <div className="space-y-1">
-                  <Droplet size={14} className="mx-auto opacity-70" />
-                  <span className="text-[7px] font-mono uppercase tracking-wider block opacity-70 leading-tight">
-                    DEEP HYDRATION
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  <Sparkles size={14} className="mx-auto opacity-70" />
-                  <span className="text-[7px] font-mono uppercase tracking-wider block opacity-70 leading-tight">
-                    RADIANT GLOW
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  <Layers size={14} className="mx-auto opacity-70" />
-                  <span className="text-[7px] font-mono uppercase tracking-wider block opacity-70 leading-tight">
-                    SMOOTHER SKIN
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  <Leaf size={14} className="mx-auto opacity-70" />
-                  <span className="text-[7px] font-mono uppercase tracking-wider block opacity-70 leading-tight">
-                    CLEAN & SAFE FORMULA
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  <Shield size={14} className="mx-auto opacity-70" />
-                  <span className="text-[7px] font-mono uppercase tracking-wider block opacity-70 leading-tight">
-                    DERMATOLOGIST TESTED
-                  </span>
-                </div>
-              </div>
+              <div
+                className="h-16 w-16 rounded-full absolute -right-4 -bottom-4 opacity-80"
+                style={{ backgroundColor: accent }}
+              />
+              <span className="text-[8px] font-mono opacity-60">EXHIBITION · SYSTEM STUDY 01</span>
             </div>
+          </section>
+        )}
 
-            {/* 2. CENTER SECTION: LOGO SUITE, TYPOGRAPHY, BRAND PATTERN (4 cols) */}
-            <div className="lg:col-span-4 space-y-8 pr-0 lg:pr-6 border-b lg:border-b-0 lg:border-r border-current/10 pb-8 lg:pb-0">
-              {/* Logo Suite */}
-              <div className="space-y-4">
-                <span className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60 block">
-                  LOGO SUITE
+        {/* 7. PRESENTATION SLIDES */}
+        {showSection("slides") && (
+          <section
+            className="rounded-2xl border p-5 flex flex-col justify-between gap-4 shadow-md"
+            style={{ backgroundColor: surfaceCard, borderColor: `${inkColor}1A` }}
+          >
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-60">
+              <span>07 · Presentation Slide</span>
+              <span>16:9 Executive Keynote</span>
+            </div>
+            <div
+              className="aspect-video rounded-xl border p-5 flex flex-col justify-between shadow-md"
+              style={{ backgroundColor: ground, borderColor: `${inkColor}18` }}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] font-mono uppercase tracking-widest" style={{ color: accent }}>
+                  01 / Brand Strategy Deck
                 </span>
-                <div>
-                  <span className="text-[8px] font-mono uppercase tracking-widest opacity-50 block mb-1">
-                    PRIMARY LOGO
-                  </span>
-                  <p className="text-2xl font-serif tracking-[0.2em] uppercase">
-                    VELORA
+                <span className="text-[9px] font-mono" style={{ color: mutedInk }}>
+                  {brandName}
+                </span>
+              </div>
+              <div className="grid grid-cols-12 gap-3 items-center">
+                <div className="col-span-7 space-y-1">
+                  <h4 className="text-sm font-bold leading-snug">{customHeadline}</h4>
+                  <p className="text-[9px] line-clamp-2" style={{ color: mutedInk }}>
+                    {customNarrative}
                   </p>
                 </div>
-
-                <div className="grid grid-cols-2 gap-4 pt-2">
-                  <div>
-                    <span className="text-[8px] font-mono uppercase tracking-widest opacity-50 block mb-1">
-                      SECONDARY LOGO
-                    </span>
-                    <p className="text-sm font-serif tracking-[0.16em] uppercase">
-                      VELORA
-                    </p>
-                    <span className="text-[8px] font-mono opacity-60 tracking-wider">
-                      — LUXURY SKINCARE —
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[8px] font-mono uppercase tracking-widest opacity-50 block mb-1">
-                      ICON MARK
-                    </span>
-                    <div className="h-10 w-10 rounded-full border border-current/40 flex items-center justify-center font-serif text-sm">
-                      V
+                <div className="col-span-5 grid grid-cols-2 gap-1.5">
+                  {rawPalette.slice(0, 4).map((hx, idx) => (
+                    <div key={idx} className="p-2 rounded-lg border text-[8px] font-mono text-center" style={{ borderColor: `${inkColor}15` }}>
+                      <div className="h-4 rounded mb-1" style={{ backgroundColor: hx }} />
+                      {hx}
                     </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Typography */}
-              <div className="space-y-4 pt-2 border-t border-current/10">
-                <span className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60 block">
-                  TYPOGRAPHY
-                </span>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <span className="text-2xl font-serif font-normal">Aa</span>
-                    <p className="text-[10px] font-bold uppercase tracking-wider">
-                      PLAYFAIR DISPLAY
-                    </p>
-                    <span className="text-[8px] font-mono opacity-60 block">(HEADLINES)</span>
-                    <p className="text-[8px] font-mono opacity-50 tracking-widest leading-relaxed pt-1">
-                      ABCDEFGHIJKLMNOPQRSTUVWXYZ
-                      <br />
-                      abcdefghijklmnopqrstuvwxyz
-                    </p>
-                  </div>
-                  <div className="space-y-1">
-                    <span className="text-2xl font-sans font-normal">Aa</span>
-                    <p className="text-[10px] font-bold uppercase tracking-wider">
-                      INTER / SATOSHI
-                    </p>
-                    <span className="text-[8px] font-mono opacity-60 block">(BODY TEXT)</span>
-                    <p className="text-[8px] font-mono opacity-50 tracking-widest leading-relaxed pt-1">
-                      ABCDEFGHIJKLMNOPQRSTUVWXYZ
-                      <br />
-                      abcdefghijklmnopqrstuvwxyz
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Brand Pattern */}
-              <div className="space-y-2 pt-2 border-t border-current/10">
-                <span className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60 block">
-                  BRAND PATTERN
-                </span>
-                <div className="h-20 rounded-md border border-current/10 p-3 grid grid-cols-5 gap-2 text-center text-xs opacity-50 font-serif">
-                  {Array.from({ length: 15 }).map((_, i) => (
-                    <span key={i} className="flex items-center justify-center">
-                      {i % 2 === 0 ? "V" : "✦"}
-                    </span>
                   ))}
                 </div>
               </div>
             </div>
+          </section>
+        )}
 
-            {/* 3. RIGHT SECTION: LUXURY PACKAGING & APPLICATION COLLATERAL (4 cols) */}
-            <div className="lg:col-span-4 space-y-6">
-              {/* Product Pedestal Packaging Mockup */}
-              <div className="relative aspect-[4/3] w-full rounded-2xl bg-gradient-to-b from-[#EFEAE1] to-[#E3DDD1] dark:from-[#1A1D2A] dark:to-[#121420] border border-current/10 p-6 flex items-center justify-center overflow-hidden shadow-lg">
-                {/* Round Pedestal */}
-                <div className="absolute -bottom-8 w-64 h-24 rounded-full bg-white/40 dark:bg-black/40 blur-xs border border-current/10" />
-
-                {/* Dropper Bottle and Presentation Box */}
-                <div className="relative z-10 flex items-end gap-6">
-                  {/* Glass Dropper Bottle */}
-                  <div className="w-20 h-36 rounded-2xl border border-white/60 bg-white/30 backdrop-blur-md shadow-2xl p-2 flex flex-col justify-between items-center text-center">
-                    {/* Gold Dropper Cap */}
-                    <div className="w-7 h-5 rounded-t-lg bg-gradient-to-r from-[#D4AF37] to-[#F3E5AB] -mt-5 shadow-xs" />
-                    <div className="py-2 space-y-0.5">
-                      <span className="text-[8px] font-serif tracking-[0.14em] font-bold block uppercase text-[#2B2B2B]">
-                        VELORA
-                      </span>
-                      <span className="text-[6px] font-mono opacity-60 block text-[#2B2B2B]">
-                        LUXURY EXTRACT
-                      </span>
-                    </div>
-                    <span className="text-[7px] font-mono opacity-50 pb-1 text-[#2B2B2B]">
-                      50 ML
-                    </span>
-                  </div>
-
-                  {/* Packaging Box */}
-                  <div className="w-24 h-48 rounded-xl bg-[#F4EFE6] border border-[#C8A46B]/40 shadow-2xl p-3 flex flex-col justify-between text-[#2B2B2B]">
-                    <div className="text-right">
-                      <span className="text-[7px] font-mono opacity-60">NO. 01</span>
-                    </div>
-                    <div className="text-center space-y-1">
-                      <h4 className="text-sm font-serif tracking-[0.16em] uppercase font-bold text-[#6E5E52]">
-                        VELORA
-                      </h4>
-                      <p className="text-[7px] font-mono opacity-60 uppercase">
-                        LUXURY SKINCARE
-                      </p>
-                    </div>
-                    <div className="pt-2 border-t border-black/10 text-center">
-                      <span className="text-[6px] font-mono opacity-50">PARIS · LONDON</span>
-                    </div>
-                  </div>
+        {/* 8. CORPORATE STATIONERY */}
+        {showSection("stationery") && (
+          <section
+            className="rounded-2xl border p-5 flex flex-col justify-between gap-4 shadow-md"
+            style={{ backgroundColor: surfaceCard, borderColor: `${inkColor}1A` }}
+          >
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-60">
+              <span>08 · Corporate Stationery</span>
+              <span>A4 Letterhead & Envelope</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div
+                className="aspect-[3/4] rounded-xl border p-4 flex flex-col justify-between shadow-sm"
+                style={{ backgroundColor: ground, borderColor: `${inkColor}18` }}
+              >
+                <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: `${inkColor}12` }}>
+                  <span className="text-[9px] font-bold tracking-widest uppercase">{brandName}</span>
+                  <span className="text-[8px] font-serif" style={{ color: accent }}>
+                    {monogram}
+                  </span>
                 </div>
-              </div>
-
-              {/* Application Examples (Shopping Bag & Business Cards) */}
-              <div className="space-y-2">
-                <span className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60 block">
-                  APPLICATION EXAMPLES
+                <div className="space-y-1.5 opacity-45">
+                  <div className="h-1 w-3/4 rounded bg-current" />
+                  <div className="h-1 w-full rounded bg-current" />
+                  <div className="h-1 w-5/6 rounded bg-current" />
+                  <div className="h-1 w-2/3 rounded bg-current" />
+                </div>
+                <span className="text-[7px] font-mono" style={{ color: mutedInk }}>
+                  {tagline}
                 </span>
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Luxury Bag */}
-                  <div className="aspect-[4/3] rounded-xl bg-[#EBE5DB] dark:bg-[#181B26] border border-current/10 p-3 flex flex-col justify-between items-center shadow-sm">
-                    <div className="w-8 h-4 border-t-2 border-x-2 border-current/40 rounded-t-lg" />
-                    <span className="text-xs font-serif tracking-[0.18em] uppercase font-bold">
-                      VELORA
-                    </span>
-                    <span className="text-[7px] font-mono opacity-60">CRAFT BAG</span>
-                  </div>
+              </div>
 
-                  {/* Business Card with Sun & Plant Shadow */}
-                  <div className="aspect-[4/3] rounded-xl bg-[#FAF8F5] dark:bg-[#1C1F2E] border border-current/10 p-4 flex flex-col justify-between shadow-sm relative overflow-hidden">
-                    <div className="flex justify-between items-start">
-                      <span className="text-xs font-serif tracking-[0.18em] uppercase font-bold text-[#2B2B2B] dark:text-white">
-                        VELORA
-                      </span>
-                      <span className="text-[8px] font-serif text-[#C8A46B]">✦</span>
-                    </div>
-                    <div>
-                      <p className="text-[7px] font-mono opacity-70 text-[#2B2B2B] dark:text-white">
-                        direct@velora.com
-                      </p>
-                      <p className="text-[7px] font-mono opacity-50 text-[#2B2B2B] dark:text-white">
-                        velora.studio
-                      </p>
-                    </div>
-                  </div>
+              <div
+                className="aspect-[4/3] my-auto rounded-xl border p-4 flex flex-col justify-between shadow-sm"
+                style={{ backgroundColor: rawPalette[2] || "#EFEAE1", borderColor: `${accent}55`, color: "#191918" }}
+              >
+                <div className="h-6 w-6 rounded-full flex items-center justify-center text-white text-[10px] font-serif mx-auto" style={{ backgroundColor: accent }}>
+                  {monogram}
                 </div>
+                <span className="text-[8px] font-mono text-center opacity-70 uppercase tracking-widest">
+                  {brandName} · Envelope
+                </span>
               </div>
             </div>
-          </div>
-
-          {/* ── Bottom Full-Width Brand Promise Banner (matching Image 7) ── */}
-          <div className="pt-6 border-t border-current/10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <span className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60 shrink-0">
-                BRAND PROMISE
-              </span>
-              <p className="text-xs font-serif italic opacity-85">
-                Elevated skincare for every day. Visible results. Timeless beauty.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-6 text-[10px] font-mono uppercase tracking-wider opacity-75">
-              <div className="flex items-center gap-1.5">
-                <Leaf size={14} className="opacity-80" />
-                <span>SUITABLE FOR ALL SKIN TYPES</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Heart size={14} className="opacity-80" />
-                <span>CRUELTY FREE</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <FlaskConical size={14} className="opacity-80" />
-                <span>PARABEN FREE</span>
-              </div>
-            </div>
-          </div>
-        </div>
+          </section>
+        )}
       </div>
     </div>
   );
