@@ -1,9 +1,20 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import crypto from "crypto";
+import {
+  resolveAuthenticatedUser,
+  assertOwnership,
+  unauthorizedResponse,
+  forbiddenResponse,
+} from "@/lib/api-auth";
 
 export async function POST(req: Request) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const body = await req.json();
     const { projectId, directionId, name, description, notes, canvasItems } = body;
 
@@ -14,17 +25,28 @@ export async function POST(req: Request) {
       );
     }
 
-    // 0. Ensure project exists in Prisma so DirectionVersion foreign key doesn't fail
-    await prisma.project.upsert({
-      where: { id: projectId },
-      update: {},
-      create: {
-        id: projectId,
-        name: body.projectName || projectId,
-        clientName: body.clientName || "Client",
-        type: "Brand Identity",
-      },
-    }).catch(() => null);
+    // 0. Enforce ownership if project already exists; otherwise create owned by authUser
+    const existingProject = await prisma.project
+      .findUnique({ where: { id: projectId }, select: { id: true, ownerId: true } })
+      .catch(() => null);
+
+    if (existingProject) {
+      if (!assertOwnership(existingProject.ownerId, authUser.id)) {
+        return forbiddenResponse();
+      }
+    } else {
+      await prisma.project
+        .create({
+          data: {
+            id: projectId,
+            ownerId: authUser.id,
+            name: body.projectName || projectId,
+            clientName: body.clientName || "Client",
+            type: "Brand Identity",
+          },
+        })
+        .catch(() => null);
+    }
 
     // 1. Calculate next version number
     const count = await prisma.directionVersion.count({
@@ -42,11 +64,20 @@ export async function POST(req: Request) {
         description: description || null,
         notes: notes || null,
         canvasItems: JSON.stringify(canvasItems || []),
+        author: authUser.email || "Designer",
       },
     });
 
-    // 3. Upsert unique secret share token (using client token if provided)
-    const token = body.token || `rev_${crypto.randomBytes(8).toString("hex")}`;
+    // 3. Upsert unique secret share token
+    const token = body.token || `rev_${crypto.randomBytes(12).toString("hex")}`;
+    const existingShare = await prisma.reviewShare.findUnique({
+      where: { token },
+      select: { projectId: true },
+    });
+    if (existingShare && existingShare.projectId !== projectId) {
+      return forbiddenResponse("Token belongs to another project");
+    }
+
     const share = await prisma.reviewShare.upsert({
       where: { token },
       update: {
@@ -74,13 +105,15 @@ export async function POST(req: Request) {
       },
     });
 
-    // 5. Log activity
+    // 5. Log activity scoped to ownerId
     await prisma.activity.create({
       data: {
+        ownerId: authUser.id,
         projectId,
         type: "published",
         title: `Published ${version.name}`,
         description: `Version ${versionNumber} published for client review`,
+        user: authUser.email || "Designer",
       },
     });
 

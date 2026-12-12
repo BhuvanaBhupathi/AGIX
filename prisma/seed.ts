@@ -21,10 +21,11 @@ async function main() {
 
   // 2. Seed Clients
   const orblinnClient = await prisma.client.upsert({
-    where: { name: "Orblinn" },
+    where: { id: "client-orblinn" },
     update: {},
     create: {
       id: "client-orblinn",
+      ownerId: "usr-lucia",
       name: "Orblinn",
       contact: "Lena Voss",
       company: "Orblinn",
@@ -37,10 +38,11 @@ async function main() {
   });
 
   await prisma.client.upsert({
-    where: { name: "Nova" },
+    where: { id: "client-nova" },
     update: {},
     create: {
       id: "client-nova",
+      ownerId: "usr-lucia",
       name: "Nova",
       contact: "Marcus Reid",
       company: "Nova Wellness",
@@ -53,10 +55,11 @@ async function main() {
   });
 
   await prisma.client.upsert({
-    where: { name: "Marlow & Co." },
+    where: { id: "client-marlow" },
     update: {},
     create: {
       id: "client-marlow",
+      ownerId: "usr-lucia",
       name: "Marlow & Co.",
       contact: "Priya Nair",
       company: "Marlow & Co.",
@@ -74,6 +77,7 @@ async function main() {
     update: {},
     create: {
       id: "orblinn",
+      ownerId: "usr-lucia",
       name: "ORBLINN",
       clientId: orblinnClient.id,
       clientName: "Orblinn",

@@ -34,12 +34,9 @@ func NewTokenService(secret string) *TokenService {
 	return &TokenService{secret: []byte(secret)}
 }
 
-func (s *TokenService) GenerateClientReviewLink(projectID string, clientEmail string, duration time.Duration) (string, error) {
-	claims := TokenClaims{
-		ProjectID:   projectID,
-		Role:        RoleClientViewer,
-		ClientEmail: clientEmail,
-		ExpiresAt:   time.Now().Add(duration).Unix(),
+func (s *TokenService) signClaims(claims TokenClaims) (string, error) {
+	if claims.ProjectID == "" {
+		return "", fmt.Errorf("project_id is required in token claims")
 	}
 
 	headerJSON := `{"alg":"HS256","typ":"JWT"}`
@@ -57,6 +54,24 @@ func (s *TokenService) GenerateClientReviewLink(projectID string, clientEmail st
 	signature := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 
 	return fmt.Sprintf("%s.%s", unsigned, signature), nil
+}
+
+func (s *TokenService) GenerateClientReviewLink(projectID string, clientEmail string, duration time.Duration) (string, error) {
+	return s.signClaims(TokenClaims{
+		ProjectID:   projectID,
+		Role:        RoleClientViewer,
+		ClientEmail: clientEmail,
+		ExpiresAt:   time.Now().Add(duration).Unix(),
+	})
+}
+
+func (s *TokenService) GenerateStudioToken(projectID string, role UserRole, email string, duration time.Duration) (string, error) {
+	return s.signClaims(TokenClaims{
+		ProjectID:   projectID,
+		Role:        role,
+		ClientEmail: email,
+		ExpiresAt:   time.Now().Add(duration).Unix(),
+	})
 }
 
 func (s *TokenService) ValidateToken(token string) (*TokenClaims, error) {
@@ -82,6 +97,10 @@ func (s *TokenService) ValidateToken(token string) (*TokenClaims, error) {
 	var claims TokenClaims
 	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
 		return nil, err
+	}
+
+	if claims.ProjectID == "" {
+		return nil, fmt.Errorf("missing project scope in token")
 	}
 
 	if time.Now().Unix() > claims.ExpiresAt {

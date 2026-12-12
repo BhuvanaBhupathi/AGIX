@@ -34,6 +34,7 @@ type PaletteUpdatePayload struct {
 }
 
 type ClientApprovalPayload struct {
+	ProjectID     string `json:"project_id,omitempty"`
 	DirectionID   string `json:"direction_id"`
 	DirectionName string `json:"direction_name"`
 	ClientEmail   string `json:"client_email"`

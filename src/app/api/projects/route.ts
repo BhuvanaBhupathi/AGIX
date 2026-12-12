@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { resolveAuthenticatedUser, unauthorizedResponse } from "@/lib/api-auth";
 
 // Helper to safely parse JSON strings
 function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -11,9 +12,15 @@ function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const projects = await prisma.project.findMany({
+      where: { ownerId: authUser.id },
       include: { client: true },
       orderBy: { updatedAt: "desc" },
     });
@@ -45,6 +52,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const body = await req.json();
     const { name, client: clientNameInput, type, description, notes, materials, brandBrain } = body;
 
@@ -57,14 +69,15 @@ export async function POST(req: Request) {
 
     const clientName = clientNameInput?.trim() || "Independent";
 
-    // 1. Ensure Client exists
-    let clientRecord = await prisma.client.findUnique({
-      where: { name: clientName },
+    // 1. Ensure tenant-scoped Client exists
+    let clientRecord = await prisma.client.findFirst({
+      where: { ownerId: authUser.id, name: clientName },
     });
 
     if (!clientRecord) {
       clientRecord = await prisma.client.create({
         data: {
+          ownerId: authUser.id,
           name: clientName,
           company: clientName,
           status: "Active",
@@ -115,6 +128,7 @@ export async function POST(req: Request) {
     const project = await prisma.project.create({
       data: {
         id: slug,
+        ownerId: authUser.id,
         name,
         clientId: clientRecord.id,
         clientName,
@@ -130,11 +144,13 @@ export async function POST(req: Request) {
     // 4. Log Activity
     await prisma.activity.create({
       data: {
+        ownerId: authUser.id,
         projectId: project.id,
         projectName: project.name,
         type: "created",
         title: `Created project ${name}`,
         description: `Brand identity project initialized for ${clientName}`,
+        user: authUser.email || "Designer",
       },
     });
 

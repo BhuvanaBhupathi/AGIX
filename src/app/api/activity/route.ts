@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { resolveAuthenticatedUser, unauthorizedResponse } from "@/lib/api-auth";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const activity = await prisma.activity.findMany({
+      where: { ownerId: authUser.id },
       take: 50,
       orderBy: { timestamp: "desc" },
     });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveAuthenticatedUser, unauthorizedResponse } from "@/lib/api-auth";
 import type { BrandProject } from "@/lib/data";
 import { getColorName, hslToHex, hexToRgb, rgbToHsl } from "@/lib/intelligence/ai-engine";
 import type { BoardGeneratedImage, BoardImageRegradeSpec } from "@/lib/intelligence/types";
@@ -396,6 +397,11 @@ async function renderAiHordeDiffusion(
 }
 
 export async function POST(req: NextRequest) {
+  const authUser = await resolveAuthenticatedUser(req);
+  if (!authUser) {
+    return unauthorizedResponse();
+  }
+
   let body: RegenerateImagePayload;
   try {
     body = await req.json();

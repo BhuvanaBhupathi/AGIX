@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import {
+  resolveAuthenticatedUser,
+  assertOwnership,
+  unauthorizedResponse,
+  forbiddenResponse,
+} from "@/lib/api-auth";
 
 function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -15,6 +21,11 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const { id } = await params;
     const project = await prisma.project.findUnique({
       where: { id },
@@ -30,6 +41,9 @@ export async function GET(
         { success: false, error: "Project not found" },
         { status: 404 }
       );
+    }
+    if (!assertOwnership(project.ownerId, authUser.id)) {
+      return forbiddenResponse();
     }
 
     const formatted = {
@@ -66,7 +80,20 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const { id } = await params;
+    const existing = await prisma.project.findUnique({ where: { id }, select: { ownerId: true } });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: "Project not found" }, { status: 404 });
+    }
+    if (!assertOwnership(existing.ownerId, authUser.id)) {
+      return forbiddenResponse();
+    }
+
     const body = await req.json();
 
     const dataToUpdate: Record<string, any> = {};
@@ -121,7 +148,20 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const { id } = await params;
+    const existing = await prisma.project.findUnique({ where: { id }, select: { ownerId: true } });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: "Project not found" }, { status: 404 });
+    }
+    if (!assertOwnership(existing.ownerId, authUser.id)) {
+      return forbiddenResponse();
+    }
+
     await prisma.project.delete({
       where: { id },
     });

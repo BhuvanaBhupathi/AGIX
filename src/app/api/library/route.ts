@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import {
+  resolveAuthenticatedUser,
+  assertOwnership,
+  unauthorizedResponse,
+  forbiddenResponse,
+} from "@/lib/api-auth";
 
 function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -10,9 +16,15 @@ function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const items = await prisma.libraryItem.findMany({
+      where: { ownerId: authUser.id },
       orderBy: { savedAt: "desc" },
     });
 
@@ -35,6 +47,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const body = await req.json();
     const { type, name, data, source, tags } = body;
 
@@ -47,6 +64,7 @@ export async function POST(req: Request) {
 
     const item = await prisma.libraryItem.create({
       data: {
+        ownerId: authUser.id,
         type,
         name,
         data: JSON.stringify(data || {}),
@@ -75,10 +93,23 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      return unauthorizedResponse();
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     if (!id) {
       return NextResponse.json({ success: false, error: "Missing id" }, { status: 400 });
+    }
+
+    const existing = await prisma.libraryItem.findUnique({ where: { id }, select: { ownerId: true } });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: "Library item not found" }, { status: 404 });
+    }
+    if (!assertOwnership(existing.ownerId, authUser.id)) {
+      return forbiddenResponse();
     }
 
     await prisma.libraryItem.delete({ where: { id } });

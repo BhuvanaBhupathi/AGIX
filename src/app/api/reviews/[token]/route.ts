@@ -32,7 +32,7 @@ export async function GET(
       },
     }).catch(() => null);
 
-    if (share && share.active) {
+    if (share && share.active && (!share.expiresAt || share.expiresAt > new Date())) {
       // Find all published versions for this project
       const allProjectVersions = await prisma.directionVersion.findMany({
         where: { projectId: share.projectId },
@@ -198,19 +198,31 @@ export async function POST(
     const body = await req.json();
     const { action } = body; // "comment" | "approval"
 
-    // Check Prisma or Firestore for active share
+    // Check Prisma or Firestore for active, non-expired share
     const share = await prisma.reviewShare.findUnique({
       where: { token },
+      include: { project: { select: { ownerId: true } } },
     }).catch(() => null);
 
+    const isShareExpired = Boolean(share?.expiresAt && share.expiresAt <= new Date());
     const fShare = !share ? await resolveReviewToken(token) : null;
 
-    if (!share && !fShare) {
+    if ((!share || !share.active || isShareExpired) && (!fShare || !fShare.active)) {
       return NextResponse.json(
-        { success: false, error: "Review link is inactive or invalid." },
+        { success: false, error: "Review link is inactive, expired, or invalid." },
         { status: 403 }
       );
     }
+
+    const accessLevelUpper = String(share?.accessLevel || fShare?.accessLevel || "COMMENT").toUpperCase();
+    if (accessLevelUpper === "VIEW" || accessLevelUpper === "VIEW_ONLY") {
+      return NextResponse.json(
+        { success: false, error: "This review link is view-only and does not permit feedback or approvals." },
+        { status: 403 }
+      );
+    }
+
+    const projectOwnerId = share?.project?.ownerId || null;
 
     const projectId = share?.projectId || fShare?.projectId || "";
     const directionId = body.directionId || share?.directionId || fShare?.directionId || "";
@@ -249,6 +261,7 @@ export async function POST(
           // Log activity for client comment
           await prisma.activity.create({
             data: {
+              ownerId: projectOwnerId,
               projectId,
               type: "comment",
               title: `Comment from ${author || "Client"}`,
@@ -333,6 +346,7 @@ export async function POST(
           // Also log activity in DB
           await prisma.activity.create({
             data: {
+              ownerId: projectOwnerId,
               projectId,
               type: approvalType === "APPROVED" ? "approved" : "revision",
               title: `${approvalType === "APPROVED" ? "Approved" : "Revisions Requested"}: ${version.name}`,

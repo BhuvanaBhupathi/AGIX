@@ -1,14 +1,11 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { onAuthStateChanged, User as FirebaseUser } from "firebase/auth";
-import { auth } from "./firebase/client";
-import { signInWithGoogle, signInWithEmail, signOut, UserProfile, syncUserProfile } from "./firebase/auth";
+import type { User as SupabaseUser } from "@supabase/supabase-js";
+import { createClient, isSupabaseConfigured } from "./supabase/client";
 import { activeUser } from "./data";
-
 import { safeStorage } from "./safe-storage";
-import { isFirebaseConfigured } from "./data-mode";
 
 export interface AppUser {
   uid?: string;
@@ -21,171 +18,260 @@ export interface AppUser {
   studio: string;
 }
 
+interface SignupResult {
+  needsEmailConfirmation: boolean;
+}
+
 interface AuthContextType {
   isAuthenticated: boolean;
+  authLoading: boolean;
   user: AppUser;
-  firebaseUser: FirebaseUser | null;
-  userProfile: UserProfile | null;
-  login: (email?: string) => Promise<void>;
-  loginWithGoogle: () => Promise<void>;
+  supabaseUser: SupabaseUser | null;
+  login: (email: string, password?: string, redirectTo?: string) => Promise<void>;
+  signup: (email: string, password: string, fullName?: string) => Promise<SignupResult>;
+  sendMagicLink: (email: string, redirectTo?: string) => Promise<void>;
+  loginWithGoogle: (redirectTo?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function mapSupabaseUser(sbUser: SupabaseUser | null): AppUser {
+  if (!sbUser) {
+    return {
+      ...activeUser,
+      uid: "",
+      name: "Guest",
+      fullName: "Guest",
+      email: "",
+      initials: "GU",
+    };
+  }
+
+  const email = sbUser.email || "";
+  const rawName =
+    sbUser.user_metadata?.full_name ||
+    sbUser.user_metadata?.name ||
+    (email.includes("@") ? email.split("@")[0] : "Designer");
+  const cleaned = String(rawName).trim() || "Designer";
+  const firstName = cleaned.split(/\s+/)[0] || cleaned;
+  const parts = cleaned.split(/\s+/);
+  const initials =
+    parts.length >= 2
+      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+      : cleaned.slice(0, 2).toUpperCase();
+
+  return {
+    ...activeUser,
+    uid: sbUser.id,
+    name: firstName,
+    fullName: cleaned,
+    email,
+    avatar: sbUser.user_metadata?.avatar_url || null,
+    initials,
+    role: sbUser.user_metadata?.role || activeUser.role || "Creative Director",
+  };
+}
+
+function sanitizeRedirect(raw?: string): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/home";
+  return raw;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [user, setUser] = useState<AppUser>({
-    ...activeUser,
-    uid: "designer-1",
-    email: "bhupathi@studio-agix.design",
-  });
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [supabaseUser, setSupabaseUser] = useState<SupabaseUser | null>(null);
+  const [user, setUser] = useState<AppUser>(() => mapSupabaseUser(null));
 
-  // Listen to Firebase Auth state if configured; otherwise use safeStorage session
-  useEffect(() => {
-    // 1. Instant check from safeStorage session
-    const stored = safeStorage.getRaw("agix_auth");
-    if (stored === "true") {
-      setIsAuthenticated(true);
-    }
-
-    if (!isFirebaseConfigured) {
-      return;
-    }
-
-    try {
-      const unsubscribe = onAuthStateChanged(auth, async (fUser) => {
-        if (fUser) {
-          setFirebaseUser(fUser);
-          setIsAuthenticated(true);
-          try {
-            const profile = await syncUserProfile(fUser);
-            setUserProfile(profile);
-            const namePart = profile.fullName.split(" ")[0] || "Bhupathi";
-            setUser({
-              ...activeUser,
-              name: namePart,
-              fullName: profile.fullName,
-              email: profile.email,
-              avatar: profile.avatarUrl || null,
-              uid: fUser.uid,
-            });
-          } catch (e) {
-            console.warn("Firestore profile sync fallback:", e);
-          }
-        } else {
-          // Check local session fallback
-          const localAuth = safeStorage.getRaw("agix_auth");
-          if (localAuth === "true") {
-            setIsAuthenticated(true);
-          } else {
-            setFirebaseUser(null);
-            setUserProfile(null);
-            setIsAuthenticated(false);
-          }
-        }
-      });
-
-      return () => unsubscribe();
-    } catch (e) {
-      console.warn("Firebase Auth listener initialization error:", e);
-    }
+  const syncUserState = useCallback((sbUser: SupabaseUser | null) => {
+    setSupabaseUser(sbUser);
+    setUser(mapSupabaseUser(sbUser));
   }, []);
 
-  const login = async (email?: string) => {
-    const targetEmail = email || "bhupathi@studio.design";
+  useEffect(() => {
+    // Purge legacy V1 mock local auth flag so stale sessions cannot spoof authentication
+    safeStorage.remove("agix_auth");
 
-    if (!isFirebaseConfigured) {
-      // Fast, resilient local mock login
-      setIsAuthenticated(true);
-      if (targetEmail.includes("@")) {
-        const namePart = targetEmail.split("@")[0];
-        const capitalized = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-        setUser((prev) => ({
-          ...prev,
-          name: capitalized,
-          fullName: capitalized,
-          email: targetEmail,
-        }));
-      }
-      safeStorage.setRaw("agix_auth", "true");
-      router.push("/home");
+    if (!isSupabaseConfigured) {
+      setAuthLoading(false);
+      syncUserState(null);
       return;
     }
 
-    try {
-      const { user: fUser, profile } = await signInWithEmail(targetEmail);
-      setFirebaseUser(fUser);
-      setUserProfile(profile);
-      setIsAuthenticated(true);
-      safeStorage.setRaw("agix_auth", "true");
+    const supabase = createClient();
+    let mounted = true;
+
+    supabase.auth
+      .getUser()
+      .then(({ data, error }) => {
+        if (!mounted) return;
+        if (!error && data?.user) {
+          syncUserState(data.user);
+        } else {
+          syncUserState(null);
+        }
+      })
+      .catch(() => {
+        if (mounted) syncUserState(null);
+      })
+      .finally(() => {
+        if (mounted) setAuthLoading(false);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      syncUserState(session?.user ?? null);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [syncUserState]);
+
+  const login = async (email: string, password?: string, redirectTo?: string) => {
+    if (!isSupabaseConfigured) {
+      throw new Error("Supabase Authentication is not configured.");
+    }
+    if (!email || !password) {
+      throw new Error("Please enter both email and password.");
+    }
+
+    const supabase = createClient();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+
+    if (error) {
+      throw new Error(error.message || "Invalid email or password.");
+    }
+
+    syncUserState(data.user);
+    router.push(sanitizeRedirect(redirectTo));
+    router.refresh();
+  };
+
+  const signup = async (
+    email: string,
+    password: string,
+    fullName?: string
+  ): Promise<SignupResult> => {
+    if (!isSupabaseConfigured) {
+      throw new Error("Supabase Authentication is not configured.");
+    }
+    if (!email || password.length < 6) {
+      throw new Error("Password must be at least 6 characters.");
+    }
+
+    const supabase = createClient();
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: fullName ? { full_name: fullName.trim() } : undefined,
+        emailRedirectTo: origin ? `${origin}/auth/callback` : undefined,
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message || "Failed to create account.");
+    }
+
+    if (data.session && data.user) {
+      syncUserState(data.user);
       router.push("/home");
-    } catch (e) {
-      console.warn("Firebase email auth fell back to local session:", e);
-      setIsAuthenticated(true);
-      if (email && email.includes("@")) {
-        const namePart = email.split("@")[0];
-        const capitalized = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-        setUser((prev) => ({
-          ...prev,
-          name: capitalized,
-          fullName: capitalized,
-        }));
-      }
-      safeStorage.setRaw("agix_auth", "true");
-      router.push("/home");
+      router.refresh();
+      return { needsEmailConfirmation: false };
+    }
+
+    return { needsEmailConfirmation: true };
+  };
+
+  const sendMagicLink = async (email: string, redirectTo?: string) => {
+    if (!isSupabaseConfigured) {
+      throw new Error("Supabase Authentication is not configured.");
+    }
+    if (!email.trim()) {
+      throw new Error("Please enter your email address.");
+    }
+
+    const supabase = createClient();
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const safeNext = sanitizeRedirect(redirectTo);
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim(),
+      options: {
+        emailRedirectTo: origin
+          ? `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
+          : undefined,
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message || "Could not send magic link.");
     }
   };
 
-  const loginWithGoogle = async () => {
-    if (!isFirebaseConfigured) {
-      setIsAuthenticated(true);
-      safeStorage.setRaw("agix_auth", "true");
-      router.push("/home");
-      return;
+  const loginWithGoogle = async (redirectTo?: string) => {
+    if (!isSupabaseConfigured) {
+      throw new Error("Supabase Authentication is not configured.");
     }
 
-    try {
-      const { user: fUser, profile } = await signInWithGoogle();
-      setFirebaseUser(fUser);
-      setUserProfile(profile);
-      setIsAuthenticated(true);
-      safeStorage.setRaw("agix_auth", "true");
-      router.push("/home");
-    } catch (e) {
-      console.warn("Firebase Google auth fell back to local session:", e);
-      setIsAuthenticated(true);
-      safeStorage.setRaw("agix_auth", "true");
-      router.push("/home");
+    const supabase = createClient();
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const safeNext = sanitizeRedirect(redirectTo);
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: origin
+          ? `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
+          : undefined,
+      },
+    });
+
+    if (error) {
+      throw new Error(
+        error.message ||
+          "Google OAuth sign-in is unavailable. Enable Google provider in your Supabase Auth settings or sign in with email."
+      );
     }
   };
 
   const logout = async () => {
-    if (isFirebaseConfigured) {
+    if (isSupabaseConfigured) {
       try {
-        await signOut();
+        const supabase = createClient();
+        await supabase.auth.signOut();
       } catch (e) {
-        console.warn("Firebase sign out non-fatal:", e);
+        console.warn("Supabase sign out error:", e);
       }
     }
-    setFirebaseUser(null);
-    setUserProfile(null);
-    setIsAuthenticated(false);
     safeStorage.remove("agix_auth");
+    syncUserState(null);
     router.push("/auth");
+    router.refresh();
   };
 
   return (
     <AuthContext.Provider
       value={{
-        isAuthenticated,
+        isAuthenticated: Boolean(supabaseUser?.id),
+        authLoading,
         user,
-        firebaseUser,
-        userProfile,
+        supabaseUser,
         login,
+        signup,
+        sendMagicLink,
         loginWithGoogle,
         logout,
       }}
@@ -199,15 +285,16 @@ export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {
     return {
-      isAuthenticated: true,
-      user: { ...activeUser, uid: "designer-1" },
-      firebaseUser: null,
-      userProfile: null,
+      isAuthenticated: false,
+      authLoading: false,
+      user: mapSupabaseUser(null),
+      supabaseUser: null,
       login: async () => {},
+      signup: async () => ({ needsEmailConfirmation: true }),
+      sendMagicLink: async () => {},
       loginWithGoogle: async () => {},
       logout: async () => {},
     };
   }
   return context;
 }
-

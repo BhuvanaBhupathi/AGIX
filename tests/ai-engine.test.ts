@@ -14,6 +14,7 @@ import {
   generateBlueprintFromBrief,
 } from "../src/lib/intelligence/ai-engine";
 import { isSupabaseConfigured, getDataModeInfo } from "../src/lib/data-mode";
+import { assertOwnership, resolveAuthenticatedUser } from "../src/lib/api-auth";
 import type { BrandProject } from "../src/lib/data";
 
 const sampleProject: BrandProject = {
@@ -190,6 +191,17 @@ test("buildImageColorSuggestions & queryBoard generate present and best color co
   assert.equal(msg.colorSuggestions!.bestCombinations.length, 4);
 });
 
+test("AG-009: assertOwnership enforces strict tenant isolation and resolveAuthenticatedUser fails closed", async () => {
+  assert.equal(assertOwnership("user-abc", "user-abc"), true);
+  assert.equal(assertOwnership("user-abc", "user-xyz"), false);
+  assert.equal(assertOwnership(null, "user-abc"), false);
+  assert.equal(assertOwnership(undefined, "user-abc"), false);
+  assert.equal(assertOwnership("", "user-abc"), false);
+
+  const anon = await resolveAuthenticatedUser();
+  assert.equal(anon, null);
+});
+
 // Tracked audit gaps (see AUDIT_TRACKER.md)
-test.todo("AG-010: Verify live Supabase Auth login/logout/OAuth replaces mock session fallback");
+test.todo("AG-010-E2E: Run interactive browser E2E test for email/Google OAuth signup, login, and protected route redirect");
 test.todo("AG-012: Add integration tests for /api/projects, /api/clients, and /api/reviews/[token]");

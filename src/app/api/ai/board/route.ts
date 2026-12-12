@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveAuthenticatedUser, unauthorizedResponse } from "@/lib/api-auth";
 import {
   buildImageColorSuggestions,
   calculateContrastRatio,
@@ -72,6 +73,11 @@ function enrichContrastLabel(colors: BoardColorSwatch[]): string {
 }
 
 export async function POST(req: NextRequest) {
+  const authUser = await resolveAuthenticatedUser(req);
+  if (!authUser) {
+    return unauthorizedResponse();
+  }
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(

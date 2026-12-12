@@ -20,7 +20,8 @@ model User {
 
 model Client {
   id            String    @id @default(cuid())
-  name          String    @unique
+  ownerId       String?
+  name          String
   contact       String?
   company       String?
   email         String?
@@ -31,10 +32,14 @@ model Client {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   projects      Project[]
+
+  @@unique([ownerId, name])
+  @@index([ownerId])
 }
 
 model Project {
   id            String             @id
+  ownerId       String?
   name          String
   clientId      String?
   clientName    String
@@ -52,6 +57,8 @@ model Project {
   versions      DirectionVersion[]
   shares        ReviewShare[]
   activities    Activity[]
+
+  @@index([ownerId])
 }
 
 model DirectionVersion {
@@ -124,16 +131,20 @@ model Approval {
 
 model LibraryItem {
   id      String   @id @default(cuid())
+  ownerId String?
   type    String   // font | color | palette | reference
   name    String
   data    String   // JSON string with font details, color codes, palette swatches, etc.
   source  String?
   tags    String   @default("[]") // JSON string array
   savedAt DateTime @default(now())
+
+  @@index([ownerId])
 }
 
 model Activity {
   id          String   @id @default(cuid())
+  ownerId     String?
   projectId   String?
   projectName String?
   type        String
@@ -142,4 +153,6 @@ model Activity {
   user        String   @default("Lucia Ramos")
   timestamp   DateTime @default(now())
   project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
 }

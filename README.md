@@ -2,123 +2,124 @@
 
 <div align="center">
   <img width="100%" alt="AGIX — The Creative Workspace for Brand Designers" src="./img/agix-banner.jpg" />
-  <p><strong>A unified, AI-powered creative decision-making platform for brand designers to research, explore, organize, experiment, develop brand directions, and receive client approvals.</strong></p>
+  <p><strong>An AI-assisted creative decision-making workspace for brand designers to gather references, analyze visual systems, compare brand directions, preview mockups, and collect client review feedback before moving into Figma.</strong></p>
 </div>
+
+> **Project Maturity Status — Active Studio Prototype (Pre-Production):** AGIX is a functional multi-service creative workspace with verified UI workflows, TypeScript/Python color & intelligence unit tests, and a deployed Supabase Postgres schema. However, **it is not yet production-ready**: V1 mock authentication fallback remains active (`/auth`), Next.js API routes still read/write local Prisma SQLite instead of Supabase Postgres, `eslint` is not yet configured for `npm run lint`, and the Go collaboration daemon endpoints lack JWT authentication (`AG-006`–`AG-012` in [`AUDIT_TRACKER.md`](./AUDIT_TRACKER.md)).
+
+---
 
 ## Overview
 
-**AGIX** is not a replacement for Figma. It is the intelligent workspace that exists **before Figma** — where brand designers gather raw inspiration, extract visual DNA, query project context, battle-test competing directions, verify brand coherence, preview designs across tangible real-world mockups, and secure client sign-off.
+**AGIX** is not a replacement for Figma. It is the workspace that exists **before Figma** — uniting inspiration discovery, color & typographic experimentation, visual direction comparison, real-world mockup previews, and structured review workflows inside one design-driven interface.
 
-Branding projects traditionally scatter creative decisions across dozens of disconnected tools: Pinterest boards, font foundries, color generators, client emails, messaging threads, and slide decks. AGIX unifies this entire creative decision lifecycle into a single, cohesive, design-driven operating system.
+Instead of scattering brand decisions across moodboard pins, isolated color pickers, slide decks, and email threads, AGIX brings those early-stage creative workflows into a single workspace built on persistent client state and modular backend services.
 
-Agix connects that entire creative decision-making process into one workspace.
-<img width="807" height="98" alt="WhatsApp Image 2026-09-13 at 1 03 17 AM" src="https://github.com/user-attachments/assets/48f02c01-7dff-446e-bb8d-dfb5328564e8" />
+<img width="807" height="98" alt="AGIX Brand Systems Bar" src="https://github.com/user-attachments/assets/48f02c01-7dff-446e-bb8d-dfb5328564e8" />
+
+---
+
+## Architecture & Implementation Scope
+
+Before deploying or extending AGIX, keep the distinction between implemented modules, hybrid fallbacks, and open hardening work clear:
+
+| Layer | What Is Implemented Today | Known Limitations / Open Work |
+| :--- | :--- | :--- |
+| **Frontend UI (`src/app/(app)/*`)** | 15+ interactive studio routes (Projects, Creative Lab, Color Lab HSV Wheel & Combos, Explore, Library, Clients, Brand Brain, Ask Your Board, Direction Clash, Evolution Timeline, 8-mockup Brand in the Wild, Brand Coherence, Client Approval UI). | End-to-end Playwright/browser automation and ESLint (`npm run lint`) are not yet configured. |
+| **AI Intelligence (`src/lib/intelligence/ai-engine.ts` & `/api/ai/*`)** | Server routes `/api/ai/board` & `/api/ai/regenerate-image` connect to Google Gemini (`gemini-3.5-flash-lite` via `GEMINI_API_KEY`) with `k=5` sliding context and deterministic TypeScript heuristic fallbacks (`ai-engine.ts`). | Without external API keys, chat analysis & Next.js Visual DNA/Reference Intelligence pages run deterministic client heuristics rather than neural vision embeddings. |
+| **Image Generation (`/api/ai/regenerate-image`)** | Tiered best-effort pipeline: (1) APIMart Nano Banana (`APIMART_API_KEY`), (2) Native Google Gemini image models when billed quota exists, (3) Gemini art direction + anonymous AI Horde public GPU queue (`image/webp`), (4) Canvas palette re-grade / vector fallback. | Google AI Free Tier sets `limit: 0` (`429`) on native image models (`gemini-2.5-flash-image`); public AI Horde latency varies with volunteer GPU queues; paid output quality requires `APIMART_API_KEY` or billed Google quota. |
+| **Python AI Engine (`services/ai_engine/`)** | Standalone FastAPI microservice & CLI with real Pillow K-Means pixel quantization (`dna_extractor.py`), weighted `30/25/25/20` audit (`coherence_analyzer.py`), calibrated APCA-W3 `0.0.98G-4g` (`color_quantizer.py`), and ReAct agent (`chatbot_agent.py`, optional PyTorch/HuggingFace GPU loader). | Runs as a separate optional Python service (`uvicorn`, port `8000`); Next.js frontend currently invokes TypeScript + Next API routes rather than proxying to FastAPI. |
+| **Database & Persistence** | 10-table PostgreSQL schema with RLS + `brand-assets` storage bucket deployed to Supabase (`supabase/migrations/20261210000001_init_agix_schema.sql`), plus SSR helpers (`src/lib/supabase/*`). | **Mismatch (`AG-008`, `AG-009`)**: Prisma (`prisma/schema.prisma`) and Next.js `/api/*` CRUD routes still target local SQLite (`file:./dev.db`) and client `localStorage` fallback without server-enforced `ownerId` tenant isolation. |
+| **Authentication (`/auth`)** | Supabase SSR client setup + `/auth` UI. | **Not production-verified (`AG-010`)**: V1 preview/mock login fallback remains active; full email/Google OAuth + protected route authorization is pending. |
+| **Go Collaboration & Rust Core** | Authored Go WebSocket server (`services/collab_server`) and Rust OKLCH/APCA crate (`crates/color_core`) with unit tests written. | **Security gap (`AG-006`, `AG-007`)**: Go HTTP endpoints (`/api/project/state`, `/api/approval/submit`) lack JWT middleware and hardcode `ProjectID: "active"` — **do not expose publicly**. Go/Rust toolchains are not installed in the current CI/local Windows check. |
+
+---
+
 ## 10 Core Creative Intelligence Systems
 
 ### 01 · Visual DNA Engine (`/visual-dna`)
-An AI-powered visual intelligence system that analyzes multiple project references collectively.
-- **Computer Vision Extraction**: Extracts observed dominant and secondary color percentages, typography rhythms, shape languages (sharp geometric vs soft organic), composition grids, visual hierarchy, and mood dynamics.
-- **Explainable Grounding**: Explicitly distinguishes mathematically observed image telemetry from AI-generated creative interpretations.
-- **Direction Export**: Allows designers to save generated DNA as reusable creative tokens or export them directly to the spatial canvas.
+Analyzes active project references, palettes, and type tokens to summarize visual direction:
+- **Client Telemetry (`src/lib/intelligence/ai-engine.ts`)**: Aggregates canvas colors, palettes, and typography specimens to produce structured archetype, shape, grid, and mood reports.
+- **Python CV Pipeline (`services/ai_engine/dna_extractor.py`)**: Decodes local/data-URI/HTTP image bytes with Pillow + K-Means color quantization (`VisionPipeline`), separating measured pixel telemetry from derived style interpretations.
 
 ### 02 · Ask Your Board (`/ask-board`)
-A multimodal conversational AI studio assistant connected directly to the active brand project, powered by **Google Gemini (`gemini-3.5-flash-lite`)**, a **`Falcon ReAct Agent` (`k=5` sliding memory window)**, and local deterministic fallbacks.
-- **Model & Agent Switcher**: Switch between `Nebula 4.0e` (Multimodal), `Falcon ReAct Agent` (Zero-Shot ReAct step-by-step CoT + 5-turn conversational memory inspired by LangChain), `Nebula Vision`, and `Nebula Rapid`.
-- **Pic Swatch Scan → Present & Best Color Combinations**: Upload or drag-and-drop pictures to extract the **Present Color Combination** (dominant `#HEX`, mood, percentages, roles) alongside **4 Best Color Combinations** (`Complementary Pop`, `Seamless Analogous`, `Split-Complementary`, and `<Project> Brand Bridge`) with WCAG contrast grades (`AAA`/`AA`), click-to-copy `#HEX`, **Apply Palette**, and **Save to Library**.
-- **Photorealistic Visual Generation & Regeneration**: Toggle **`Create Image`** or click **`Regen Pic`** / **`Regenerate Now`** to generate clear `image/webp` raster visuals or re-imagine uploaded pics:
-  - **Tier 1A — APIMart Nano Banana Official**: Routes through `https://api.apimart.ai/v1/images/generations` (`gemini-2.5-flash-image-preview-official`) when `APIMART_API_KEY` is configured.
-  - **Tier 1B — Native Google Gemini Image**: Automatically engages `gemini-2.5-flash-image` / `gemini-3.1-flash-image` when billed Gemini image quota is active.
-  - **Tier 2 — Gemini Vision Art Director + AI Horde Diffusion GPUs**: Always-on zero-cost pipeline using Gemini to art-direct realistic studio prompts (with dynamic `"change different color combinations"` palette shifting) and render watermark-free `.webp` visuals.
-- **Full Interactive Toolbar**: Supports **Files** upload (`.txt`, `.md`, `.json`, `.csv`, `.svg`, `.pdf`), **Images** upload/drag-and-drop, **Reasoning** trace toggle, **Create Image** mode, **Voice Dictation (`Mic`)**, and clickable follow-up prompts.
+A project-grounded conversational assistant supporting multimodal context and palette/image workflows:
+- **Live Gemini & Agent Modes**: Calls `POST /api/ai/board` using `GEMINI_API_KEY` (`gemini-3.5-flash-lite`) with switcher presets (`Nebula 4.0e`, `Falcon ReAct Agent` with `k=5` turn sliding window & step-by-step CoT trace format, `Nebula Vision`, `Nebula Rapid`), falling back deterministically to `queryBoard()` offline.
+- **Uploaded Image → Present & Best Color Combinations**: Extracts dominant colors via offscreen canvas on upload/drag-and-drop and returns **Present Color Combination** + **4 Best Color Combinations** with WCAG 2.2 contrast ratios, click-to-copy `#HEX`, **Apply Palette**, and **Save to Library**.
+- **Best-Effort Visual Generation & Regeneration (`POST /api/ai/regenerate-image`)**: Supports **`Create Image`**, **`Regen Pic`**, and **`Regenerate`** actions with dynamic `"change different color combinations"` palette shifting, `.webp`/`.png`/`.jpg`/`.svg` download, and Original/Regenerated comparison (output engine depends on configured keys/quotas: APIMart Nano Banana -> Google Gemini Image -> AI Horde community GPU queue -> offline re-grade/SVG fallback).
+- **Interactive Composer Controls**: Supports **Files** (`.txt`, `.md`, `.json`, `.csv`, `.svg`, `.pdf`), **Images**, **Reasoning** toggle, **Create Image** toggle, browser Web Speech dictation (**Mic**), and follow-up prompts.
 
 ### 03 · Direction Clash (`/direction-clash`)
-A visual comparison environment connected to live project workspaces via `ProjectSelectorHeader` and `compareDirections()`:
-- **Side-by-Side Gallery & Brand Matrix**: Compares active baseline and competing directions across color palettes, typography pairings, WCAG contrast ratios, audience fit, and positioning fit.
-- **AI Verdict & Conflicts**: Displays strategic recommendations, shared strengths, divergent tensions, detected conflicts, and tactical next steps.
-- **Project Persistence & Export**: Clicking *Select Winner* applies the palette to the active project and persists selection, with one-click JSON export (*Export Comparison JSON*) and review link sharing.
+Side-by-side comparison of active project baselines and competing design directions:
+- **Live Workspace Integration**: Connects to active projects via `ProjectSelectorHeader` and `compareDirections()`, comparing typography pairings, WCAG luminance contrast ratios, audience fit, positioning fit, conflicts, and tactical recommendations.
+- **Winner Persistence & Export**: Clicking *Select Winner* calls `applyPaletteToProject()` and saves selection to client storage (`safeStorage`), with JSON comparison export and link copy.
 
 ### 04 · Brand Coherence Engine (`/brand-coherence`)
-An intelligent brand consistency and alignment checker.
-- **Explainable Scoring**: Calculates an overall 0–100% coherence score and letter grade based on transparent formulas (Color Harmony 30%, Typography Rhythm 25%, Imagery Consistency 25%, Positioning Alignment 20%).
-- **Conflict Identification**: Detects chromatic clashes, typography hierarchy mismatches, and positioning misalignments.
-- **Actionable Remediation**: Provides concrete design suggestions ranked by impact (High Impact, Medium Impact, Quick Polish).
+Audits color harmony, typographic pairing tension, imagery density, and positioning alignment:
+- **Aligned Weighted Formula**: Computes a 0–100 score using weighted criteria (**30% Color Harmony · 25% Typography Rhythm · 25% Imagery Consistency · 20% Positioning Alignment**) identically across both TypeScript (`runBrandCoherenceCheck`) and Python (`audit_brand_coherence`).
+- **Actionable Conflicts**: Surfaces contrast warnings, font-pairing conflicts, and impact-ranked remediation suggestions.
 
 ### 05 · Reference Intelligence (`/reference-intelligence`)
-Deep computer vision breakdown for individual saved references.
-- **Dual Perspective**: Clearly separates objectively measured data (dominant palette percentages, aspect ratio, texture density) from AI creative recommendations (design style, mood tags, possible applications).
-- **Designer Actions**: One-click actions to *Extract Color Palette*, *Add Reference to Canvas*, and *Synthesize into Visual DNA*.
+Inspects saved Library and canvas reference items alongside project brand alignment, surfacing extracted color tags, typographic pairing cues, and one-click canvas actions *(currently template/metadata-driven heuristics in the Next.js UI)*.
 
 ### 06 · Creative Evolution Timeline (`/evolution-timeline`)
-A per-project version history and snapshot recovery workspace:
-- **Project Checkpoints**: Displays baseline milestones, published client-review snapshots (`directionVersions`), and custom captured studio snapshots.
-- **Capture & Inspect**: Capture live checkpoints (`Capture Snapshot`) with palette swatches, font specimens, and rationale notes.
-- **Checkpoint Restore**: One-click *Restore Checkpoint to Project* applies any saved palette checkpoint cleanly back into the active project.
+Per-project milestone timeline tracking creative direction iterations:
+- **Checkpoints**: Combines project baseline milestones, published client-review snapshots (`directionVersions` linked via `clientReviews`), and custom user-captured studio snapshots (`Capture Snapshot` persisted in client storage).
+- **Restore**: Clicking *Restore Checkpoint to Project* reapplies the checkpoint palette back onto the active workspace project.
 
 ### 07 · Brand in the Wild (`/brand-in-the-wild`)
-An interactive project-driven brand preview suite rendering **all 8 documented physical and digital touchpoints** (`All 8 Mockups` grid or single-context filter):
-1. **Website Landing Page**: Hero navbar, brand monogram, editable headline, narrative, CTA, and feature cards.
-2. **Mobile Application**: iOS/Android frame with status bar, brand hero card, live metrics, and bottom navigation.
-3. **Luxury Business Cards**: Front and back tactile card spread with monogram and studio contact specs.
-4. **Product Packaging**: Minimal glass bottle and embossed carton packaging on studio pedestal.
-5. **Social Media Posts**: Square (`1:1`) Instagram and Vertical (`9:16`) Story formats with high-contrast typography.
-6. **Exhibition Posters**: Large-format typographic architectural poster with coordinate markings.
-7. **Presentation Slides**: `16:9` executive pitch deck slide with key metrics and swatch strip.
-8. **Corporate Stationery**: A4 letterhead with brand header, monogram, and matching envelope.
-- **Real-Time Customization**: Live inline editors for Headline copy, Narrative copy, CTA text, Accent color override, **Warm Sand / Obsidian** surface toggles, and CSS token export (*Copy Tokens*).
+Interactive preview suite rendering **8 customizable brand mockups** driven by the active project's palette, monogram, and typography (all 8 grid or single-context filter, plus **Warm Sand / Obsidian** toggles, CSS token export, and inline headline/narrative/CTA/accent overrides):
+1. **Website Landing Page**
+2. **Mobile Application** (`iOS / Android` frame)
+3. **Luxury Business Cards** (front & back tactile spread)
+4. **Product Packaging** (bottle & carton pedestal)
+5. **Social Media Posts** (`1:1` post & `9:16` story)
+6. **Exhibition Posters** (architectural coordinate grid)
+7. **Presentation Slides** (`16:9` keynote layout)
+8. **Corporate Stationery** (A4 letterhead & envelope)
 
 ### 08 · Creative Alternatives (`/creative-alternatives`)
-An AI-powered stylistic exploration engine that generates distinct creative variations without overwriting original assets.
-- **Preset Shifts**: *More Minimal*, *More Luxurious*, *More Experimental*, *Warmer*, *More Futuristic*, *More Editorial*, *More Professional*, or *Custom Prompt*.
-- **Non-Destructive**: Compare alternatives side-by-side, save favorites to the library, or apply directly to project canvas objects.
+Generates non-destructive stylistic direction presets (*More Minimal*, *More Luxurious*, *More Experimental*, *Warmer*, *More Futuristic*, *More Editorial*, *More Professional*, or custom prompt) using deterministic palette/type heuristics with one-click Library saving.
 
 ### 09 · Creative Brief to Blueprint (`/brand-brain`)
-Transforms unstructured client documents, interview transcripts, and raw notes into an architectural 12-section brand blueprint:
-1. Brand Overview & Mission
-2. Business Objectives & Key KPIs
-3. Target Audience & Psychographics
-4. Strategic Brand Positioning
-5. Brand Personality & Tone of Voice
-6. Core Brand Keywords
-7. Competitive Landscape & White Space
-8. Visual Preferences & Design Philosophy
-9. Color Direction
-10. Typography Direction
-11. Creative Constraints & Guardrails
-12. Project Deliverables Checklist
-- **Provenance Badging**: Clearly labels verbatim client statements vs AI strategic interpretations.
-- **Project Conversion**: In-place section editing with instant *"Sync to Project"* and *"Convert to New Project"* actions.
+Parses raw brief text/notes into an editable 12-section strategic brand blueprint (Mission through Deliverables Checklist) with client vs interpretation badges and sync-to-project actions.
 
 ### 10 · Client Direction Approval (`/client-approval`)
-A dedicated client presentation and sign-off portal.
-- **Token-Gated Sharing**: Generate controlled, read-only review links (`/client/[token]/review`) with granular permissions.
-- **Client Experience**: Clients view creative directions, compare concepts, review typography/palettes, and leave pinned comments.
-- **Designer Command Center**: Monitor approval statuses (*Pending*, *In Review*, *Revisions Requested*, *Approved*), track feedback threads, review audit logs, and record verified digital signatures.
+Review portal UI (`/client/[token]/review`), share link controls, pinned comment threads, and approval records backed by Prisma SQLite routes (`/api/reviews/[token]`) and client context *(token/auth hardening remains open in `AG-006`–`AG-010`)*.
+
+---
+
+## Additional Studio Modules
+
+- **Creative Lab & Typography (`/creative-lab`)**: Specimen explorer backed by `/api/fonts` with category/language filters, custom preview text/size, glyph table, and CSS/SwiftUI/UIKit/Figma export snippets.
+- **Color Lab (`/color-lab`)**:
+  - **HSV Color Wheel & Outer Brightness Ring (`CanvaColorWheel.tsx`)**: Pointer-interactive HSV disc with synchronized `#HEX` output, 6 harmony modes (`Complementary`, `Monochromatic`, `Analogous`, `Triadic`, `Tetradic`, `Custom`), and a post-selection **"Your custom palette is ready" Color Combinations & Shades Sheet** (7-step tint-to-shade matrix rows, Balanced Neutral Companion scale, 4 UI pairing cards, and Library saving).
+  - **OKLCH Spectral Lab (`OklchColorLab.tsx`)**: Generates 11-stop scales (`50`–`950`) with APCA contrast badges. *(Official APCA-W3 `0.0.98G-4g` validation vectors are covered in Python `services/ai_engine/color_quantizer.py` & `tests/test_ai_engine.py`.)*
+- **Reference Discovery (`/explore`)**: Visual inspiration browser with curated imagery and optional `NEXT_PUBLIC_PIXABAY_API_KEY` search, plus Library and Project Canvas saving.
+- **Projects, Library, Clients & Settings (`/projects`, `/project/[id]`, `/library`, `/clients`, `/settings`)**: Full studio workspace management powered by `ProjectsProvider` with local browser persistence (`localStorage`) + SQLite API routes.
 
 ---
 
 ## Typography & Design Identity
 
-AGIX is crafted with a bespoke typography system inspired by high-end design studios:
-
-| Role | Font Family | Source | Characteristics |
+| Role | Font Family | Source | Usage |
 | :--- | :--- | :--- | :--- |
-| **Display & Body** | **Satoshi** | Indian Type Foundry (Fontshare) | Geometric grotesque with modern proportions, tight letter-spacing (`-0.025em`), and high aesthetic punch. Eliminates generic system/LLM fallback fonts. |
-| **Editorial & Monograms** | **Instrument Serif** | Google Fonts (by Instrument NY) | High-contrast, elegant editorial serif used for monograms, classical titles, and archival accents. |
-| **Technical & Metadata** | **JetBrains Mono** | Google Fonts | Crisp monospace font used for badges (`IN PROGRESS`, `IN REVIEW`), hex codes, coordinates, and specs. |
+| **Display & Body** | **Satoshi** | Fontshare (ITF) | Primary UI headings and body typography (`-0.025em` tracking). |
+| **Editorial & Monograms** | **Instrument Serif** | Google Fonts | Brand monograms, editorial headers, and showcase accents. |
+| **Technical & Metadata** | **JetBrains Mono** | Google Fonts | Status pills, `#HEX` swatches, contrast badges, and architectural specs. |
 
-### Color & Ambience
-- **Obsidian Dark Mode**: Deep black/charcoal backgrounds (`#08090E`), subtle violet/purple accents (`#8B5CF6`, `#A855F7`), electric cyan highlights (`#38BDF8`), and soft celestial star-point ambient lighting.
-- **Crisp Minimal Light Mode**: Warm paper background (`#FBFBFA`), crisp ink typography (`#191918`), and refined borders.
-- **Seamless Switching**: Persistent theme preference with zero-flicker client initialization.
+- **Dual Theme**: Obsidian Dark (`#08090E`) and Crisp Minimal Light (`#FBFBFA`) with persistent theme switching.
 
 ---
 
 ## Navigation Architecture
 
-```
+```text
 WORKSPACE
 ├── Home                     (/home)
 ├── Projects                 (/projects)
+├── Creative Lab             (/creative-lab)
+├── Color Lab                (/color-lab)
 ├── Explore                  (/explore)
 ├── Library                  (/library)
 ├── Clients                  (/clients)
@@ -146,26 +147,23 @@ SETTINGS                     (/settings)
 
 ## Tech Stack
 
-- **Framework**: [Next.js 15](https://nextjs.org/) (App Router)
-- **UI Library**: [React 19](https://react.dev/)
-- **Language**: [TypeScript 5](https://www.typescriptlang.org/)
-- **Styling**: [Tailwind CSS 3.4](https://tailwindcss.com/)
-- **Database / Backend**: [Supabase](https://supabase.com/) (PostgreSQL 17, SSR Auth, Row-Level Security, Storage) + Prisma 6 (SQLite local fallback) + Firebase (optional)
-- **Icons**: [Lucide React](https://lucide.dev/)
-- **Web Fonts**: Fontshare (Satoshi) & Google Fonts (Instrument Serif, JetBrains Mono, Playfair Display)
+- **Web App**: Next.js 15 (App Router), React 19, TypeScript 5, Tailwind CSS 3.4, Lucide React
+- **Local & Cloud Data**: Prisma 6 (SQLite default `file:./dev.db`) + Supabase (`@supabase/ssr`, `@supabase/supabase-js`, deployed PostgreSQL schema/RLS & Storage bucket) + optional Firebase client helpers
+- **Python AI Engine (`services/ai_engine/`)**: Python 3.12+, FastAPI, NumPy, Pillow (optional PyTorch/Transformers/LangChain in GPU environments for `chatbot_agent.py`)
+- **Auxiliary / Planned Services**: Go collaboration daemon (`services/collab_server/`) and Rust color crate (`crates/color_core/`)
 
 ---
 
 ## Getting Started & Terminal Commands
 
-### 1. Navigate to the workspace
+### 1. Clone and enter the workspace
 ```bash
 git clone https://github.com/BhuvanaBhupathi/AGIX.git
-cd AGIX # or cd demo-agix-main if working in this local checkout
+cd AGIX # or cd demo-agix-main in this local checkout
 ```
 
 ### 2. Configure environment variables
-Copy `.env.example` to `.env.local` and add your Supabase project URL and publishable key (and optional keys if needed):
+Copy `.env.example` to `.env.local` (never commit `.env.local` to Git):
 ```bash
 # macOS / Linux
 cp .env.example .env.local
@@ -174,146 +172,82 @@ cp .env.example .env.local
 Copy-Item .env.example .env.local
 ```
 
-Key Supabase & AI variables in `.env.local`:
+Recommended variables in `.env.local`:
 ```env
-# Supabase PostgreSQL + Auth + Storage
+# Supabase SSR / Postgres / Storage
 NEXT_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>
+
+# Local Prisma SQLite database (default active API backend)
 DATABASE_URL="file:./dev.db"
 
-# Server-side Gemini AI Co-Pilot (`/api/ai/board` & art direction)
+# Server-side Google Gemini AI (`/api/ai/board` & visual prompt direction)
 GEMINI_API_KEY=<your-gemini-api-key>
 GEMINI_MODEL=gemini-3.5-flash-lite
 
-# Optional: APIMart Nano Banana Official (`gemini-2.5-flash-image-preview-official`)
+# Optional paid APIMart Nano Banana endpoint (`gemini-2.5-flash-image-preview-official`)
 APIMART_API_KEY=
-# Optional: AI Horde GPU cluster key (uses anonymous "0000000000" if omitted)
+# Optional AI Horde key (uses anonymous public key "0000000000" when omitted)
 AI_HORDE_API_KEY=
 ```
 
-### 3. Install dependencies & initialize local database fallback
+### 3. Install dependencies & initialize local SQLite database
 ```bash
 npm install
 npx prisma generate
 npx prisma db push
 ```
 
-### 4. Run the Next.js web application & test suite
+### 4. Run the Next.js web application
 ```bash
 # Development server (http://localhost:3000)
 npm run dev
 
-# TypeScript check & Node intelligence test suite
-npx tsc --noEmit
-npm test
-
-# Production build & server
+# Production build & start
 npm run build
 npm run start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-Verify live endpoints (while `npm run dev` is running):
-```bash
-# Windows PowerShell
+Quick smoke checks while `npm run dev` is running (PowerShell):
+```powershell
 curl.exe http://localhost:3000/api/health/supabase
 curl.exe http://localhost:3000/ask-board
+curl.exe http://localhost:3000/color-lab
 curl.exe http://localhost:3000/direction-clash
 curl.exe http://localhost:3000/evolution-timeline
 curl.exe http://localhost:3000/brand-in-the-wild
-
-# macOS / Linux / Git Bash
-curl http://localhost:3000/api/health/supabase
 ```
 
 ### 5. Run the Python AI Engine (`services/ai_engine`)
-Run headless creative intelligence tools & automated Python unit tests directly with Python 3.12+:
 ```bash
-# Run Python AI Engine unit tests (K-Means Visual DNA, APCA-W3, Coherence 30/25/25/20, ReAct Agent)
-python -m unittest discover -s services/ai_engine/tests -v
-
-# Harmonic Color Wheel calculation
+# Headless CLI utilities
 python -m services.ai_engine.cli harmony --hex "#727D8D" --type "Complementary"
-
-# Typographic pairing tension and modular type scale
 python -m services.ai_engine.cli typography --headline "Satoshi" --body "Editorial Serif"
-
-# Full WCAG 2.2 contrast and color-vision deficiency (CVD) audit
 python -m services.ai_engine.cli a11y --colors "#191918" "#727D8D" "#EBEBE7"
-
-# Generative Midjourney / SDXL diffusion prompt synthesis
 python -m services.ai_engine.cli prompt --brand "Orblinn" --archetype "Luminous Minimal"
-```
 
-To start the FastAPI microservice on port `8000` (includes `/api/dna/extract`, `/api/color/harmonies`, `/api/coherence/audit`, and `/api/agent/chat`):
-```bash
+# Optional FastAPI server on port 8000
 pip install -r services/ai_engine/requirements.txt
 python -m uvicorn services.ai_engine.main:app --reload --port 8000
 ```
 
-### 6. Optional: Run the Go Collab Server & Rust Color Core
-If Go (`1.22+`) and Rust/Cargo are installed on your machine:
-
-```bash
-# Go Real-Time Collaboration Server (port 8080)
-cd services/collab_server
-go run ./cmd/server
-```
-
-```bash
-# Rust OKLCH / APCA Color Core
-cd crates/color_core
-cargo build --release
-```
-
-### 02 · Creative Lab & Typography (`/creative-lab`)
-Explore, stress-test, and compare type families using real brand context:
-- Category filters: Serif, Sans, Mono, Display, Editorial, Minimal
-- Multilingual specimen preview & variable font size slider
-- Export integration: CSS `@font-face`, SwiftUI, UIKit, Figma, and OpenType glyph matrix
-
-### 03 · Color Lab (`/color-lab`)
-Explore and build harmonious visual color systems:
-- **True HSV Color Wheel & Outer Brightness Ring**: Interactive pointer-drag HSV wheel with live luminance ring slider, visual-to-`#HEX` calibration, and ambient glow matching the active hue.
-- **Harmonic Modes**: Complementary (180°), Monochromatic, Analogous (±30°), Triadic (120°), Tetradic (90°), and Custom.
-- **Post-Selection Color Combinations & Shades Sheet**: Clicking **Use color palette** applies the colors to the active project and expands **"Your custom palette is ready"**, featuring 7-step tint-to-shade matrix rows per swatch, a **Balanced Neutral Companion** scale, 4 UI/Brand pairing cards, click-to-copy `#HEX`, and **Save Combinations to Library**.
-- **OKLCH Spectral Lab (P3 Gamut)**: Perceptual contrast generation compliant with calibrated APCA-W3 (`0.0.98G-4g`) Lc standards across 11 systematic stops (50 to 950).
-- **Project & Audit Documentation**: See [`AUDIT_TRACKER.md`](./AUDIT_TRACKER.md) for architecture milestones and verification status across TypeScript, Python, Go, and Rust.
-
-### 04 · Reference Discovery (`/explore`)
-A visual discovery space inspired by the way designers naturally browse inspiration:
-- Unified inspiration collection without platform hopping
-- Reference intelligence and automated palette/font extraction
-
 ---
 
-## Data Flow & Architecture
+## Verification & Pre-Production Checklist
 
-The core creative data model revolves around a reusable **Creative Item**:
-- `FONT`
-- `COLOR`
-- `PALETTE`
-- `IMAGE`
-- `REFERENCE`
-- `TEMPLATE`
-- `NOTE`
-- `IDEA`
+### Verified Locally in Current Workspace
+- `npx tsc --noEmit` — passes with `0` TypeScript errors.
+- `npm test` (`tsx --test tests/*.test.ts`) — `7` unit tests pass (color math, Visual DNA heuristics, `queryBoard`, `30/25/25/20` coherence check, Direction Clash/Alternatives/Blueprint heuristics, runtime data mode, image color combination suggestions) and `2` open `# TODO` integration placeholders (`AG-010`, `AG-012`).
+- `python -m unittest discover -s services/ai_engine/tests -v` — `14` unit tests pass (APCA-W3 `0.0.98G-4g` polarity, Pillow + K-Means Visual DNA decoding, `30/25/25/20` coherence weights, typography, CVD accessibility, logo geometry, brand tone auditor, ReAct chatbot agent + sliding window memory).
 
-This allows external discovery sources to plug into AGIX without modifying the core library architecture.
+### Remaining Pre-Production Requirements (`AUDIT_TRACKER.md`)
+Before treating AGIX as production-ready, complete and runtime-verify:
+- **Authentication & Authorization (`AG-009`, `AG-010`)**: Replace V1 mock auth fallback in `src/app/auth/page.tsx` and `src/lib/auth-context.tsx` with verified Supabase Auth sessions, OAuth, and strict server-side `ownerId` checks.
+- **Database Unification (`AG-008`, `AG-011`)**: Switch Next.js `/api/*` route handlers and Prisma schema from local SQLite (`file:./dev.db`) to Supabase PostgreSQL + verify CRUD and `brand-assets` Storage RLS.
+- **Go Collaboration Hardening (`AG-006`, `AG-007`)**: Add JWT/review-token authentication, project-claim validation, and rate/payload limits to `services/collab_server/cmd/server/main.go`.
+- **CI Tooling & Integration Tests (`AG-012`, `AG-016`)**: Install `eslint` + configure non-interactive `npm run lint`, complete `/api/*` integration tests (`tests/`), and execute `go test ./...` and `cargo test` in CI.
 
----
-
-## Technical Stack & Polyglot Architecture
-
-AGIX combines specialized languages optimized for each layer of the design intelligence lifecycle:
-
-- **Frontend & Visual Studio**: **TypeScript** (Next.js 15, React 19, Tailwind CSS, HTML5 Canvas)
-- **AI & Visual DNA Services**: **Python** (FastAPI, NumPy, Pillow, Scikit-Learn K-Means quantization)
-- **High-Performance Color Core**: **Rust** (OKLCH color space transforms, Display-P3 gamut clipping, APCA-W3 contrast)
-- **Real-Time Collaboration Daemon**: **Go** (High-concurrency WebSocket hub, live room pooling, client review tokens)
-- **Typography**: Satoshi (Fontshare), Instrument Serif, JetBrains Mono
-- **Database / State**: Supabase (PostgreSQL 17, RLS, Auth, Storage `brand-assets` bucket) + Prisma ORM (SQLite local fallback)
+See [`AUDIT_TRACKER.md`](./AUDIT_TRACKER.md) for the complete item-by-item engineering log.
 
 ---
 
