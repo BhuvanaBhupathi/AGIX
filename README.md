@@ -32,10 +32,10 @@ A multimodal conversational AI studio assistant connected directly to the active
 - **Full Interactive Toolbar**: Supports **Files** upload (`.txt`, `.md`, `.json`, `.csv`, `.svg`, `.pdf`), **Images** upload/drag-and-drop, **Reasoning** trace toggle, **Create Image** mode, **Voice Dictation (`Mic`)**, and clickable follow-up prompts.
 
 ### 03 · Direction Clash (`/direction-clash`)
-A visual comparison environment for comparing 2 to 4 creative branding directions simultaneously.
-- **Side-by-Side Analysis**: Compares color palettes, typography pairings, visual references, mood archetypes, and composition grids.
-- **Audience & Positioning Compatibility**: Calculates target audience compatibility and market positioning fit scores.
-- **Strategic Verdict**: Synthesizes similarities, contrasts, strengths, weaknesses, and tactical next steps, with a one-click *"Select as Primary Direction"* action.
+A visual comparison environment connected to live project workspaces via `ProjectSelectorHeader` and `compareDirections()`:
+- **Side-by-Side Gallery & Brand Matrix**: Compares active baseline and competing directions across color palettes, typography pairings, WCAG contrast ratios, audience fit, and positioning fit.
+- **AI Verdict & Conflicts**: Displays strategic recommendations, shared strengths, divergent tensions, detected conflicts, and tactical next steps.
+- **Project Persistence & Export**: Clicking *Select Winner* applies the palette to the active project and persists selection, with one-click JSON export (*Export Comparison JSON*) and review link sharing.
 
 ### 04 · Brand Coherence Engine (`/brand-coherence`)
 An intelligent brand consistency and alignment checker.
@@ -49,22 +49,22 @@ Deep computer vision breakdown for individual saved references.
 - **Designer Actions**: One-click actions to *Extract Color Palette*, *Add Reference to Canvas*, and *Synthesize into Visual DNA*.
 
 ### 06 · Creative Evolution Timeline (`/evolution-timeline`)
-A version-controlled project history and decision tracking system.
-- **Milestone Auditing**: Tracks reference additions/removals, color changes, typography iterations, and AI recommendations.
-- **Decision Rationale**: Captures the *"Why"* behind creative pivots and client-requested revisions.
-- **Version Recovery**: Full snapshot previews allowing designers to restore previous creative checkpoints.
+A per-project version history and snapshot recovery workspace:
+- **Project Checkpoints**: Displays baseline milestones, published client-review snapshots (`directionVersions`), and custom captured studio snapshots.
+- **Capture & Inspect**: Capture live checkpoints (`Capture Snapshot`) with palette swatches, font specimens, and rationale notes.
+- **Checkpoint Restore**: One-click *Restore Checkpoint to Project* applies any saved palette checkpoint cleanly back into the active project.
 
 ### 07 · Brand in the Wild (`/brand-in-the-wild`)
-An interactive brand application preview suite across 8 high-fidelity physical, digital, and environmental contexts:
-1. **Website Landing Page**: Hero section with navbar, glowing brand monogram, headline, secondary copy, CTAs, and feature cards.
-2. **Mobile Application**: iOS/Android frame with status bar, brand card, metrics, and navigation.
-3. **Luxury Business Cards**: Front and back tactile cards with monogram, title, and contact typography.
-4. **Product Packaging**: Architectural minimal box and bottle label preview with embossed brand logo.
-5. **Social Media Posts**: Square Instagram and vertical Story formats with high-contrast typography.
+An interactive project-driven brand preview suite rendering **all 8 documented physical and digital touchpoints** (`All 8 Mockups` grid or single-context filter):
+1. **Website Landing Page**: Hero navbar, brand monogram, editable headline, narrative, CTA, and feature cards.
+2. **Mobile Application**: iOS/Android frame with status bar, brand hero card, live metrics, and bottom navigation.
+3. **Luxury Business Cards**: Front and back tactile card spread with monogram and studio contact specs.
+4. **Product Packaging**: Minimal glass bottle and embossed carton packaging on studio pedestal.
+5. **Social Media Posts**: Square (`1:1`) Instagram and Vertical (`9:16`) Story formats with high-contrast typography.
 6. **Exhibition Posters**: Large-format typographic architectural poster with coordinate markings.
-7. **Presentation Slides**: 16:9 executive pitch deck slide with key impact metrics.
-8. **Corporate Stationery**: A4 letterhead with brand header, watermark monogram, and envelope.
-- **Real-Time Customization**: Live editable headlines, narratives, CTA copy, custom color overrides, and Dark/Light preview toggles.
+7. **Presentation Slides**: `16:9` executive pitch deck slide with key metrics and swatch strip.
+8. **Corporate Stationery**: A4 letterhead with brand header, monogram, and matching envelope.
+- **Real-Time Customization**: Live inline editors for Headline copy, Narrative copy, CTA text, Accent color override, **Warm Sand / Obsidian** surface toggles, and CSS token export (*Copy Tokens*).
 
 ### 08 · Creative Alternatives (`/creative-alternatives`)
 An AI-powered stylistic exploration engine that generates distinct creative variations without overwriting original assets.
@@ -219,6 +219,9 @@ Verify live endpoints (while `npm run dev` is running):
 # Windows PowerShell
 curl.exe http://localhost:3000/api/health/supabase
 curl.exe http://localhost:3000/ask-board
+curl.exe http://localhost:3000/direction-clash
+curl.exe http://localhost:3000/evolution-timeline
+curl.exe http://localhost:3000/brand-in-the-wild
 
 # macOS / Linux / Git Bash
 curl http://localhost:3000/api/health/supabase
