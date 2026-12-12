@@ -50,7 +50,11 @@ export default function ColorLabPage() {
         }
       />
 
-      {activeTab === "wheel" ? <CanvaColorWheel /> : <OklchColorLab />}
+      {activeTab === "wheel" ? (
+        <CanvaColorWheel selectedProject={selectedProject} />
+      ) : (
+        <OklchColorLab />
+      )}
     </div>
   );
 }

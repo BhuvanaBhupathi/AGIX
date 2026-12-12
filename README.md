@@ -22,10 +22,14 @@ An AI-powered visual intelligence system that analyzes multiple project referenc
 - **Direction Export**: Allows designers to save generated DNA as reusable creative tokens or export them directly to the spatial canvas.
 
 ### 02 · Ask Your Board (`/ask-board`)
-A context-aware conversational AI assistant connected directly to the active brand project.
-- **Project Grounding**: Queries actual project references, notes, color swatches, typography specimens, and Brand Brain data.
-- **Contextual Reasoning**: Answers questions like *"What colors appear most frequently in my references?"*, *"Which fonts match this brand personality?"*, and *"Find inconsistencies in my current direction"*.
-- **Asset Badges**: Every response citations-links directly to saved project items and references.
+A multimodal conversational AI studio assistant connected directly to the active brand project, powered by **Google Gemini (`gemini-3.5-flash-lite`)**, a **`Falcon ReAct Agent` (`k=5` sliding memory window)**, and local deterministic fallbacks.
+- **Model & Agent Switcher**: Switch between `Nebula 4.0e` (Multimodal), `Falcon ReAct Agent` (Zero-Shot ReAct step-by-step CoT + 5-turn conversational memory inspired by LangChain), `Nebula Vision`, and `Nebula Rapid`.
+- **Pic Swatch Scan → Present & Best Color Combinations**: Upload or drag-and-drop pictures to extract the **Present Color Combination** (dominant `#HEX`, mood, percentages, roles) alongside **4 Best Color Combinations** (`Complementary Pop`, `Seamless Analogous`, `Split-Complementary`, and `<Project> Brand Bridge`) with WCAG contrast grades (`AAA`/`AA`), click-to-copy `#HEX`, **Apply Palette**, and **Save to Library**.
+- **Photorealistic Visual Generation & Regeneration**: Toggle **`Create Image`** or click **`Regen Pic`** / **`Regenerate Now`** to generate clear `image/webp` raster visuals or re-imagine uploaded pics:
+  - **Tier 1A — APIMart Nano Banana Official**: Routes through `https://api.apimart.ai/v1/images/generations` (`gemini-2.5-flash-image-preview-official`) when `APIMART_API_KEY` is configured.
+  - **Tier 1B — Native Google Gemini Image**: Automatically engages `gemini-2.5-flash-image` / `gemini-3.1-flash-image` when billed Gemini image quota is active.
+  - **Tier 2 — Gemini Vision Art Director + AI Horde Diffusion GPUs**: Always-on zero-cost pipeline using Gemini to art-direct realistic studio prompts (with dynamic `"change different color combinations"` palette shifting) and render watermark-free `.webp` visuals.
+- **Full Interactive Toolbar**: Supports **Files** upload (`.txt`, `.md`, `.json`, `.csv`, `.svg`, `.pdf`), **Images** upload/drag-and-drop, **Reasoning** trace toggle, **Create Image** mode, **Voice Dictation (`Mic`)**, and clickable follow-up prompts.
 
 ### 03 · Direction Clash (`/direction-clash`)
 A visual comparison environment for comparing 2 to 4 creative branding directions simultaneously.
@@ -170,11 +174,21 @@ cp .env.example .env.local
 Copy-Item .env.example .env.local
 ```
 
-Key Supabase variables in `.env.local`:
+Key Supabase & AI variables in `.env.local`:
 ```env
+# Supabase PostgreSQL + Auth + Storage
 NEXT_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>
 DATABASE_URL="file:./dev.db"
+
+# Server-side Gemini AI Co-Pilot (`/api/ai/board` & art direction)
+GEMINI_API_KEY=<your-gemini-api-key>
+GEMINI_MODEL=gemini-3.5-flash-lite
+
+# Optional: APIMart Nano Banana Official (`gemini-2.5-flash-image-preview-official`)
+APIMART_API_KEY=
+# Optional: AI Horde GPU cluster key (uses anonymous "0000000000" if omitted)
+AI_HORDE_API_KEY=
 ```
 
 ### 3. Install dependencies & initialize local database fallback
@@ -184,13 +198,14 @@ npx prisma generate
 npx prisma db push
 ```
 
-### 4. Run the Next.js web application
+### 4. Run the Next.js web application & test suite
 ```bash
 # Development server (http://localhost:3000)
 npm run dev
 
-# TypeScript check
+# TypeScript check & Node intelligence test suite
 npx tsc --noEmit
+npm test
 
 # Production build & server
 npm run build
@@ -199,18 +214,22 @@ npm run start
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-Verify live Supabase connectivity (while `npm run dev` is running):
+Verify live endpoints (while `npm run dev` is running):
 ```bash
 # Windows PowerShell
 curl.exe http://localhost:3000/api/health/supabase
+curl.exe http://localhost:3000/ask-board
 
 # macOS / Linux / Git Bash
 curl http://localhost:3000/api/health/supabase
 ```
 
 ### 5. Run the Python AI Engine (`services/ai_engine`)
-Run headless creative intelligence tools directly with Python 3.12+:
+Run headless creative intelligence tools & automated Python unit tests directly with Python 3.12+:
 ```bash
+# Run Python AI Engine unit tests (K-Means Visual DNA, APCA-W3, Coherence 30/25/25/20, ReAct Agent)
+python -m unittest discover -s services/ai_engine/tests -v
+
 # Harmonic Color Wheel calculation
 python -m services.ai_engine.cli harmony --hex "#727D8D" --type "Complementary"
 
@@ -224,7 +243,7 @@ python -m services.ai_engine.cli a11y --colors "#191918" "#727D8D" "#EBEBE7"
 python -m services.ai_engine.cli prompt --brand "Orblinn" --archetype "Luminous Minimal"
 ```
 
-To start the FastAPI microservice on port `8000`:
+To start the FastAPI microservice on port `8000` (includes `/api/dna/extract`, `/api/color/harmonies`, `/api/coherence/audit`, and `/api/agent/chat`):
 ```bash
 pip install -r services/ai_engine/requirements.txt
 python -m uvicorn services.ai_engine.main:app --reload --port 8000
@@ -253,15 +272,11 @@ Explore, stress-test, and compare type families using real brand context:
 
 ### 03 · Color Lab (`/color-lab`)
 Explore and build harmonious visual color systems:
-- **Interactive Harmonic Color Wheel**: Drag-and-drop color wheel with exact `#` hex codes, luminance slider, and mathematical harmony pairings:
-  - Complementary (180° contrast)
-  - Monochromatic (shades, tints, and tones)
-  - Analogous (adjacent ±30°)
-  - Triadic (120° equilateral)
-  - Tetradic (90° dual-complementary)
-  - Custom
-- **OKLCH Spectral Lab (P3 Gamut)**: Perceptual contrast generation compliant with APCA Lc standards across 11 systematic stops (50 to 950).
-- One-click copy, hex export, and direct integration into active project canvases.
+- **True HSV Color Wheel & Outer Brightness Ring**: Interactive pointer-drag HSV wheel with live luminance ring slider, visual-to-`#HEX` calibration, and ambient glow matching the active hue.
+- **Harmonic Modes**: Complementary (180°), Monochromatic, Analogous (±30°), Triadic (120°), Tetradic (90°), and Custom.
+- **Post-Selection Color Combinations & Shades Sheet**: Clicking **Use color palette** applies the colors to the active project and expands **"Your custom palette is ready"**, featuring 7-step tint-to-shade matrix rows per swatch, a **Balanced Neutral Companion** scale, 4 UI/Brand pairing cards, click-to-copy `#HEX`, and **Save Combinations to Library**.
+- **OKLCH Spectral Lab (P3 Gamut)**: Perceptual contrast generation compliant with calibrated APCA-W3 (`0.0.98G-4g`) Lc standards across 11 systematic stops (50 to 950).
+- **Project & Audit Documentation**: See [`AUDIT_TRACKER.md`](./AUDIT_TRACKER.md) for architecture milestones and verification status across TypeScript, Python, Go, and Rust.
 
 ### 04 · Reference Discovery (`/explore`)
 A visual discovery space inspired by the way designers naturally browse inspiration:

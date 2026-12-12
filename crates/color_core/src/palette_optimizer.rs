@@ -55,8 +55,8 @@ pub fn generate_11_stop_scale(base_hex: &str) -> Vec<StopScaleResult> {
             lightness: (l * 100.0).round(),
             chroma: (target_oklch.c * 1000.0).round() / 1000.0,
             apca_lc: apca,
-            is_accessible_body: apca >= 75.0,
-            is_accessible_headline: apca >= 60.0,
+            is_accessible_body: apca.abs() >= 75.0,
+            is_accessible_headline: apca.abs() >= 60.0,
         });
     }
 

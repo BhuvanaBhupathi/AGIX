@@ -88,6 +88,56 @@ export interface BoardAssetReference {
   imageUrl?: string;
 }
 
+export interface BoardColorSwatch {
+  hex: string;
+  name: string;
+  role: string;
+  percentage?: number;
+}
+
+export interface BoardColorCombination {
+  id: string;
+  title: string;
+  strategy: string;
+  rationale: string;
+  contrastScore: string;
+  colors: BoardColorSwatch[];
+}
+
+export interface BoardColorSuggestionReport {
+  imageNames: string[];
+  presentCombination: {
+    summary: string;
+    mood: string;
+    colors: BoardColorSwatch[];
+  };
+  bestCombinations: BoardColorCombination[];
+}
+
+export interface BoardImageRegradeSpec {
+  sourceImageUrl: string;
+  tintDark: string;
+  tintMid: string;
+  tintHighlight: string;
+  accentHex: string;
+  saturation: number;
+  contrast: number;
+  blendStrength: number;
+}
+
+export interface BoardGeneratedImage {
+  id: string;
+  prompt: string;
+  styleLabel: string;
+  palette: string[];
+  dataUrl?: string;
+  mimeType?: string;
+  regradeSpec?: BoardImageRegradeSpec;
+  engineLabel: string;
+  seed: number;
+  artDirectionNote?: string;
+}
+
 export interface BoardChatMessage {
   id: string;
   sender: "user" | "assistant";
@@ -95,6 +145,8 @@ export interface BoardChatMessage {
   timestamp: string;
   referencedAssets?: BoardAssetReference[];
   suggestedFollowUps?: string[];
+  colorSuggestions?: BoardColorSuggestionReport;
+  generatedImages?: BoardGeneratedImage[];
   intent?: "color_analysis" | "font_match" | "inconsistency_check" | "direction_suggestion" | "reference_rationale" | "comparison" | "general";
 }
 

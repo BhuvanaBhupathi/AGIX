@@ -16,6 +16,9 @@ from .color_quantizer import (
 )
 from .dna_extractor import extract_visual_dna, VisualDNAReport
 from .coherence_analyzer import audit_brand_coherence, CoherenceAuditResult
+from .chatbot_agent import StudioReActAgent
+
+_default_agent = StudioReActAgent(k=5)
 
 app = FastAPI(
     title="AGIX Creative Intelligence Engine",
@@ -52,6 +55,14 @@ class CoherenceRequest(BaseModel):
     headline_font: str
     body_font: str
     target_personality: str = "Premium / Sophisticated"
+    reference_images: Optional[List[str]] = None
+    brand_copy: Optional[str] = None
+
+
+class AgentChatRequest(BaseModel):
+    question: str
+    brand_name: Optional[str] = "AGIX Studio"
+    palette: Optional[List[str]] = None
 
 
 @app.get("/health")
@@ -97,8 +108,36 @@ def coherence_audit_endpoint(req: CoherenceRequest):
             headline_font=req.headline_font,
             body_font=req.body_font,
             target_personality=req.target_personality,
+            reference_images=req.reference_images,
+            brand_copy=req.brand_copy,
         )
         return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/agent/chat")
+def agent_chat_endpoint(req: AgentChatRequest):
+    try:
+        res = _default_agent.run(
+            question=req.question,
+            context={"brand_name": req.brand_name, "palette": req.palette or []},
+        )
+        return {
+            "answer": res.answer,
+            "steps": [
+                {
+                    "thought": s.thought,
+                    "action": s.action,
+                    "action_input": s.action_input,
+                    "observation": s.observation,
+                }
+                for s in res.steps
+            ],
+            "memory_size": res.memory_size,
+            "prompt_used": res.prompt_used,
+            "backend": res.backend,
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

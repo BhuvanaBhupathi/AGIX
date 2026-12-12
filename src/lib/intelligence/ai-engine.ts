@@ -7,6 +7,9 @@ import type {
   VisualDNAReport,
   ColorDNAEntry,
   BoardChatMessage,
+  BoardColorSwatch,
+  BoardColorCombination,
+  BoardColorSuggestionReport,
   DirectionClashReport,
   ClashDirectionItem,
   BrandCoherenceReport,
@@ -66,6 +69,21 @@ export function rgbToHsl(r: number, g: number, b: number): { h: number; s: numbe
     h /= 6;
   }
   return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+export function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(100, s)) / 100;
+  const light = Math.max(0, Math.min(100, l)) / 100;
+  const a = sat * Math.min(light, 1 - light);
+  const f = (n: number) => {
+    const k = (n + hue / 30) % 12;
+    const color = light - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
 }
 
 export function calculateRelativeLuminance(r: number, g: number, b: number): number {
@@ -296,10 +314,189 @@ export async function generateVisualDNA(project: BrandProject): Promise<VisualDN
 // 2. ASK YOUR BOARD IMPLEMENTATION
 // ============================================================================
 
+export interface AttachedImageColorInput {
+  name: string;
+  hexes: { hex: string; percentage?: number }[];
+}
+
+export interface QueryBoardOptions {
+  attachedImages?: AttachedImageColorInput[];
+}
+
+/**
+ * Computes the Present Color Combination detected inside uploaded image(s) and
+ * synthesizes 4 Best Color Combinations tailored to the picture's anchor hues
+ * and active brand workspace palette.
+ */
+export function buildImageColorSuggestions(
+  images: AttachedImageColorInput[],
+  project?: BrandProject | null
+): BoardColorSuggestionReport {
+  const merged = new Map<string, number>();
+
+  images.forEach((img) => {
+    (img.hexes || []).forEach((entry, idx) => {
+      const hex = entry.hex.toUpperCase();
+      const weight = entry.percentage ?? Math.max(10, 45 - idx * 10);
+      merged.set(hex, (merged.get(hex) || 0) + weight);
+    });
+  });
+
+  const sortedEntries = Array.from(merged.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+
+  const totalWeight = sortedEntries.reduce((sum, [, w]) => sum + w, 0) || 1;
+  const roles = [
+    "Dominant Ground",
+    "Primary Subject",
+    "Accent Signal",
+    "Supporting Tone",
+    "Micro Highlight",
+  ];
+
+  const presentColors: BoardColorSwatch[] = (
+    sortedEntries.length > 0
+      ? sortedEntries
+      : [
+          ["#191918", 45],
+          ["#8B5CF6", 35],
+          ["#F8FAFC", 20],
+        ]
+  ).map(([hex, weight], idx) => ({
+    hex: String(hex).toUpperCase(),
+    name: getColorName(String(hex)),
+    role: roles[idx] || "Supporting Tone",
+    percentage: Math.max(5, Math.round((Number(weight) / totalWeight) * 100)),
+  }));
+
+  // Choose the most chromatic swatch as focal anchor for vibrant harmony generation
+  const hslList = presentColors.map((c) => {
+    const rgb = hexToRgb(c.hex);
+    return { swatch: c, hsl: rgbToHsl(rgb.r, rgb.g, rgb.b) };
+  });
+
+  const focalItem =
+    [...hslList].sort((a, b) => b.hsl.s - a.hsl.s)[0] || hslList[0];
+  const anchorHex = focalItem.swatch.hex;
+  const anchorHsl = focalItem.hsl;
+  const baseHue = anchorHsl.s < 10 ? 258 : anchorHsl.h;
+  const baseSat = Math.max(48, Math.min(84, anchorHsl.s < 12 ? 62 : anchorHsl.s));
+  const baseLight = Math.max(36, Math.min(58, anchorHsl.l));
+
+  // Derive mood & contrast summary of the uploaded pic(s)
+  const avgSat =
+    hslList.reduce((sum, item) => sum + item.hsl.s, 0) / (hslList.length || 1);
+  const darkSwatch =
+    [...hslList].sort((a, b) => a.hsl.l - b.hsl.l)[0]?.swatch.hex || "#191918";
+  const lightSwatch =
+    [...hslList].sort((a, b) => b.hsl.l - a.hsl.l)[0]?.swatch.hex || "#FBFBFA";
+  const presentContrast = calculateContrastRatio(darkSwatch, lightSwatch);
+
+  let mood = "Balanced Editorial";
+  if (avgSat < 16) mood = "Architectural Monochrome";
+  else if (baseHue <= 55 || baseHue >= 315) mood = "Warm Expressive";
+  else if (baseHue >= 165 && baseHue <= 265) mood = "Cool Atmospheric";
+  else if (avgSat >= 58) mood = "High-Chroma Vibrant";
+
+  const makeContrastLabel = (a: string, b: string) => {
+    const ratio = calculateContrastRatio(a, b);
+    const grade = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : "UI Accent";
+    return `${ratio}:1 ${grade}`;
+  };
+
+  // 1. Complementary Contrast Pop
+  const compAccent = hslToHex((baseHue + 180) % 360, baseSat, Math.max(42, Math.min(60, baseLight)));
+  const compDeep = hslToHex(baseHue, 24, 12);
+  const compPaper = hslToHex(baseHue, 18, 96);
+  const compCombo: BoardColorCombination = {
+    id: "combo-complementary",
+    title: "Complementary Pop",
+    strategy: "Complementary",
+    rationale: `Pairs the picture's focal ${anchorHex} (${getColorName(anchorHex)}) with its 180° opposite ${compAccent} on calibrated neutral anchors.`,
+    contrastScore: makeContrastLabel(compDeep, compPaper),
+    colors: [
+      { hex: anchorHex, name: getColorName(anchorHex), role: "Pic Focal" },
+      { hex: compAccent, name: getColorName(compAccent), role: "Opposite Pop" },
+      { hex: compDeep, name: getColorName(compDeep), role: "Ink Ground" },
+      { hex: compPaper, name: getColorName(compPaper), role: "Canvas Tint" },
+    ],
+  };
+
+  // 2. Refined Analogous Harmony
+  const analogWarm = hslToHex((baseHue + 28) % 360, Math.min(82, baseSat + 6), Math.min(62, baseLight + 6));
+  const analogCool = hslToHex((baseHue - 28 + 360) % 360, Math.max(38, baseSat - 8), Math.max(30, baseLight - 10));
+  const analogPaper = hslToHex((baseHue + 12) % 360, 14, 95);
+  const analogCombo: BoardColorCombination = {
+    id: "combo-analogous",
+    title: "Seamless Analogous",
+    strategy: "Analogous ±28°",
+    rationale: `Smooth chromatic flow flanking ${anchorHex} with neighboring hues for cohesive layouts without harsh visual tension.`,
+    contrastScore: makeContrastLabel(analogCool, analogPaper),
+    colors: [
+      { hex: anchorHex, name: getColorName(anchorHex), role: "Pic Anchor" },
+      { hex: analogWarm, name: getColorName(analogWarm), role: "Warm Shift" },
+      { hex: analogCool, name: getColorName(analogCool), role: "Deep Shift" },
+      { hex: analogPaper, name: getColorName(analogPaper), role: "Soft Surface" },
+    ],
+  };
+
+  // 3. Split-Complementary Editorial
+  const splitLeft = hslToHex((baseHue + 150) % 360, baseSat, Math.max(40, baseLight));
+  const splitRight = hslToHex((baseHue + 210) % 360, Math.max(40, baseSat - 10), Math.min(66, baseLight + 8));
+  const splitInk = hslToHex((baseHue + 210) % 360, 22, 14);
+  const splitCombo: BoardColorCombination = {
+    id: "combo-split",
+    title: "Split-Complementary Balance",
+    strategy: "Split-Comp 150°",
+    rationale: `Keeps high-energy visual contrast from ${anchorHex} while softening direct clash using balanced 150°/210° split accents.`,
+    contrastScore: makeContrastLabel(splitInk, splitRight),
+    colors: [
+      { hex: anchorHex, name: getColorName(anchorHex), role: "Hero Hue" },
+      { hex: splitLeft, name: getColorName(splitLeft), role: "Split Accent" },
+      { hex: splitRight, name: getColorName(splitRight), role: "Highlight" },
+      { hex: splitInk, name: getColorName(splitInk), role: "Dark Surface" },
+    ],
+  };
+
+  // 4. Brand Bridge (Uploaded Pic + Active Project Palette)
+  const projPalette = (project?.visualPreview?.palette || []).map((h) => h.toUpperCase());
+  const projectAccent = projPalette.find((h) => h !== anchorHex) || "#8B5CF6";
+  const projectBase = projPalette.find((h) => h !== anchorHex && h !== projectAccent) || "#191918";
+  const bridgeTint = hslToHex(baseHue, 16, 97);
+  const bridgeCombo: BoardColorCombination = {
+    id: "combo-brand-bridge",
+    title: project?.name ? `${project.name} Brand Bridge` : "Studio Brand Bridge",
+    strategy: "Pic × Brand DNA",
+    rationale: `Integrates the uploaded image's ${anchorHex} directly alongside ${project?.name || "your project"}'s saved ${projectAccent} and ${projectBase}.`,
+    contrastScore: makeContrastLabel(projectBase, bridgeTint),
+    colors: [
+      { hex: anchorHex, name: getColorName(anchorHex), role: "Pic Hero" },
+      { hex: projectAccent, name: getColorName(projectAccent), role: "Brand Accent" },
+      { hex: projectBase, name: getColorName(projectBase), role: "Brand Ground" },
+      { hex: bridgeTint, name: getColorName(bridgeTint), role: "Clean Ground" },
+    ],
+  };
+
+  return {
+    imageNames: images.map((i) => i.name),
+    presentCombination: {
+      summary: `Extracted ${presentColors.length} distinct tones (${presentColors
+        .slice(0, 3)
+        .map((c) => c.hex)
+        .join(" · ")}) with ${presentContrast}:1 internal tonal range.`,
+      mood,
+      colors: presentColors,
+    },
+    bestCombinations: [compCombo, analogCombo, splitCombo, bridgeCombo],
+  };
+}
+
 export async function queryBoard(
   project: BrandProject,
   arg2: any,
-  arg3?: any
+  arg3?: any,
+  options?: QueryBoardOptions
 ): Promise<BoardChatMessage> {
   const userQuery: string = typeof arg2 === "string" ? arg2 : (typeof arg3 === "string" ? arg3 : "");
   const history: BoardChatMessage[] = Array.isArray(arg2) ? arg2 : (Array.isArray(arg3) ? arg3 : []);
@@ -308,12 +505,56 @@ export async function queryBoard(
   const palette = project?.visualPreview?.palette || ["#191918", "#8B5CF6", "#38BDF8"];
   const brandBrain = project?.brandBrain;
   const references = canvas.filter((i) => i.type === "image" || i.type === "reference");
+  const attachedImages = options?.attachedImages || [];
 
   const referencedAssets: BoardChatMessage["referencedAssets"] = [];
 
   // Determine intent & generate grounded response
   let answerText = "";
   let suggestedFollowUps: string[] = [];
+  let colorSuggestions: BoardColorSuggestionReport | undefined;
+
+  if (attachedImages.length > 0) {
+    colorSuggestions = buildImageColorSuggestions(attachedImages, project);
+    const presentList = colorSuggestions.presentCombination.colors
+      .map((c) => `${c.hex} (${c.name}${c.percentage ? `, ${c.percentage}%` : ""})`)
+      .join(", ");
+
+    answerText =
+      `Here is the **Present Color Combination** from your uploaded picture${attachedImages.length > 1 ? "s" : ""} (**${attachedImages.map((i) => i.name).join(", ")}**), along with **4 Best Color Combinations** calibrated for **${project.name}**:\n\n` +
+      `• **Present Combination (${colorSuggestions.presentCombination.mood})**: ${presentList}\n` +
+      `• **Top Recommended Pairings**:\n` +
+      colorSuggestions.bestCombinations
+        .map((combo, idx) => `  ${idx + 1}. **${combo.title}** (${combo.strategy}) — ${combo.colors.map((c) => c.hex).join(" · ")}`)
+        .join("\n") +
+      `\n\nClick any swatch below to copy its **#HEX** code, or **Apply to Project** directly.`;
+
+    colorSuggestions.presentCombination.colors.slice(0, 4).forEach((c, idx) => {
+      referencedAssets.push({
+        id: `present-swatch-${idx}`,
+        type: "color",
+        title: `${c.hex} · ${c.name}`,
+        color: c.hex,
+      });
+    });
+
+    suggestedFollowUps = [
+      "Check WCAG contrast on these combinations",
+      "Which fonts pair best with this palette?",
+      "Compare picture colors with my brand board",
+    ];
+
+    return {
+      id: `msg-${Date.now()}`,
+      sender: "assistant",
+      text: answerText,
+      timestamp: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+      referencedAssets: referencedAssets.length > 0 ? referencedAssets : undefined,
+      suggestedFollowUps,
+      colorSuggestions,
+      intent: "color_analysis",
+    };
+  }
 
   if (q === "hi" || q === "hello" || q === "hey" || q.startsWith("hi ") || q.startsWith("hello ")) {
     answerText = `Hello! I'm **Nebula**, your cognitive creative partner connected to **${project.name}**.\n\n` +
@@ -329,13 +570,44 @@ export async function queryBoard(
       "Find inconsistencies in my current direction",
       "Suggest three alternative branding directions",
     ];
-  } else if (q.includes("color") || q.includes("palette") || q.includes("frequent")) {
-    const dominantColors = palette.map((c) => `${c} (${getColorName(c)})`).join(", ");
-    answerText = `Based on your board's **${canvas.length} canvas assets** and active palette, the most prominent color signatures are:\n\n` +
+  } else if (
+    q.includes("color") ||
+    q.includes("palette") ||
+    q.includes("combination") ||
+    q.includes("frequent") ||
+    q.includes("contrast")
+  ) {
+    const previousPicSuggestion = [...history]
+      .reverse()
+      .find((m) => m.colorSuggestions && m.colorSuggestions.imageNames.length > 0)?.colorSuggestions;
+
+    const baseSourceImages: AttachedImageColorInput[] = previousPicSuggestion
+      ? [
+          {
+            name: previousPicSuggestion.imageNames.join(", "),
+            hexes: previousPicSuggestion.presentCombination.colors.map((c) => ({
+              hex: c.hex,
+              percentage: c.percentage,
+            })),
+          },
+        ]
+      : [
+          {
+            name: `${project.name} Workspace Board`,
+            hexes: palette.map((hex, i) => ({
+              hex,
+              percentage: Math.max(12, 42 - i * 9),
+            })),
+          },
+        ];
+
+    colorSuggestions = buildImageColorSuggestions(baseSourceImages, project);
+
+    answerText = `Based on your board's **${canvas.length} canvas assets** and active palette, the **Present Color Combination** (${colorSuggestions.presentCombination.mood}) anchors around:\n\n` +
       `1. **${palette[0]}** — Dominant base ground (${getColorName(palette[0])})\n` +
       `2. **${palette[1] || "#8B5CF6"}** — Accent signal (${getColorName(palette[1] || "#8B5CF6")})\n` +
       (palette[2] ? `3. **${palette[2]}** — Secondary highlight (${getColorName(palette[2])})\n\n` : "\n") +
-      `These colors create an intentional high-contrast rhythm that anchors your visual identity in modern digital editorial prestige.`;
+      `I have also generated **4 Best Color Combinations** below (Complementary, Analogous, Split-Complementary, and ${project.name} Brand Bridge). Upload any new reference picture with the **Images** button anytime for instant photo-specific combinations.`;
 
     palette.forEach((hex, idx) => {
       referencedAssets.push({
@@ -426,6 +698,7 @@ export async function queryBoard(
     timestamp: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
     referencedAssets: referencedAssets.length > 0 ? referencedAssets : undefined,
     suggestedFollowUps,
+    colorSuggestions,
   };
 }
 

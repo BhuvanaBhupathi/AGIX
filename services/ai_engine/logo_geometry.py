@@ -8,7 +8,7 @@ from typing import List, Dict, Tuple, Any, Optional
 import math
 
 
-@dataclass_point = Tuple[float, float]
+Point2D = Tuple[float, float]
 
 
 class LogoGeometryEngine:

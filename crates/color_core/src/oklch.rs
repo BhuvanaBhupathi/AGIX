@@ -96,3 +96,25 @@ pub fn oklch_to_srgb(oklch: &Oklch) -> RgbColor {
 
     RgbColor { r, g, b }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_roundtrip() {
+        let rgb = RgbColor::from_hex("#8B5CF6").expect("valid hex");
+        assert_eq!((rgb.r, rgb.g, rgb.b), (139, 92, 246));
+        assert_eq!(rgb.to_hex(), "#8B5CF6");
+    }
+
+    #[test]
+    fn oklch_roundtrip_accuracy() {
+        let rgb = RgbColor::new(114, 125, 141);
+        let oklch = srgb_to_oklch(&rgb);
+        let back = oklch_to_srgb(&oklch);
+        assert!((rgb.r as i16 - back.r as i16).abs() <= 1);
+        assert!((rgb.g as i16 - back.g as i16).abs() <= 1);
+        assert!((rgb.b as i16 - back.b as i16).abs() <= 1);
+    }
+}

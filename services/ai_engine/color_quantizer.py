@@ -29,17 +29,26 @@ def rgb_to_hex(r: int, g: int, b: int) -> str:
     return f"#{r_clamped:02x}{g_clamped:02x}{b_clamped:02x}".upper()
 
 
-def hex_to_rgb(hex_code: str) -> Tuple[int, int, int]:
-    """Parse hex string to RGB tuple."""
+def validate_hex(hex_code: str) -> str:
+    """Validate and normalize a 3- or 6-digit hex color string to #RRGGBB."""
+    if not isinstance(hex_code, str):
+        raise ValueError("Hex color must be a string")
     cleaned = hex_code.lstrip("#").strip()
     if len(cleaned) == 3:
         cleaned = "".join([c * 2 for c in cleaned])
     if len(cleaned) != 6:
-        return (0, 0, 0)
+        raise ValueError(f"Invalid hex color code: {hex_code!r}")
+    int(cleaned, 16)  # Raises ValueError if non-hex characters exist
+    return f"#{cleaned.upper()}"
+
+
+def hex_to_rgb(hex_code: str) -> Tuple[int, int, int]:
+    """Parse hex string to RGB tuple."""
+    normalized = validate_hex(hex_code).lstrip("#")
     return (
-        int(cleaned[0:2], 16),
-        int(cleaned[2:4], 16),
-        int(cleaned[4:6], 16),
+        int(normalized[0:2], 16),
+        int(normalized[2:4], 16),
+        int(normalized[4:6], 16),
     )
 
 
@@ -127,25 +136,64 @@ def rgb_to_oklch(r: int, g: int, b: int) -> Tuple[float, float, float]:
 
 def compute_apca_contrast(text_hex: str, bg_hex: str) -> float:
     """
-    Compute APCA (Advanced Perceptual Contrast Algorithm) Lc contrast score.
-    Returns an Lc value from 0 to ~108+.
+    Compute official APCA-W3 (0.0.98G-4g) Lc perceptual contrast score.
+    Preserves signed polarity:
+      - Positive Lc (+): dark text on light background (max ~ +106.0)
+      - Negative Lc (-): light text on dark background (min ~ -107.9)
     """
     tr, tg, tb = hex_to_rgb(text_hex)
     br, bg, bb = hex_to_rgb(bg_hex)
 
-    # Simple perceptual luminance estimate
-    y_text = 0.2126 * srgb_to_linear(tr / 255.0) + 0.7152 * srgb_to_linear(tg / 255.0) + 0.0722 * srgb_to_linear(tb / 255.0)
-    y_bg = 0.2126 * srgb_to_linear(br / 255.0) + 0.7152 * srgb_to_linear(bg / 255.0) + 0.0722 * srgb_to_linear(bb / 255.0)
+    # APCA-W3 piecewise gamma exponent (2.4) luminance
+    main_trc = 2.4
+    y_text = (
+        0.2126729 * math.pow(tr / 255.0, main_trc)
+        + 0.7151522 * math.pow(tg / 255.0, main_trc)
+        + 0.0721750 * math.pow(tb / 255.0, main_trc)
+    )
+    y_bg = (
+        0.2126729 * math.pow(br / 255.0, main_trc)
+        + 0.7151522 * math.pow(bg / 255.0, main_trc)
+        + 0.0721750 * math.pow(bb / 255.0, main_trc)
+    )
 
-    # Polarity and contrast power curve
+    # Soft clamp for near-black luminance (blkThrs=0.022, blkClmp=1.414)
+    blk_thrs = 0.022
+    blk_clmp = 1.414
+    if y_text < blk_thrs:
+        y_text = y_text + math.pow(blk_thrs - y_text, blk_clmp)
+    if y_bg < blk_thrs:
+        y_bg = y_bg + math.pow(blk_thrs - y_bg, blk_clmp)
+
+    if abs(y_bg - y_text) < 0.0005:
+        return 0.0
+
+    lo_clip = 0.1
     if y_bg > y_text:
-        # Dark text on light background
-        contrast = (math.pow(y_bg, 0.56) - math.pow(y_text, 0.57)) * 1.14
+        # Dark text on light background (positive Lc)
+        sapc = (math.pow(y_bg, 0.56) - math.pow(y_text, 0.57)) * 1.14
+        if sapc < lo_clip:
+            return 0.0
+        lc = (sapc - 0.027) * 100.0
     else:
-        # Light text on dark background
-        contrast = (math.pow(y_bg, 0.65) - math.pow(y_text, 0.62)) * 1.14
+        # Light text on dark background (negative Lc)
+        sapc = (math.pow(y_bg, 0.65) - math.pow(y_text, 0.62)) * 1.14
+        if sapc > -lo_clip:
+            return 0.0
+        lc = (sapc + 0.027) * 100.0
 
-    return round(abs(contrast) * 100.0, 1)
+    return round(lc, 1)
+
+
+def compute_wcag_contrast(hex1: str, hex2: str) -> float:
+    """Compute WCAG 2.2 relative luminance contrast ratio (1.0 to 21.0)."""
+    r1, g1, b1 = hex_to_rgb(hex1)
+    r2, g2, b2 = hex_to_rgb(hex2)
+    lum1 = 0.2126 * srgb_to_linear(r1 / 255.0) + 0.7152 * srgb_to_linear(g1 / 255.0) + 0.0722 * srgb_to_linear(b1 / 255.0)
+    lum2 = 0.2126 * srgb_to_linear(r2 / 255.0) + 0.7152 * srgb_to_linear(g2 / 255.0) + 0.0722 * srgb_to_linear(b2 / 255.0)
+    brightest = max(lum1, lum2)
+    darkest = min(lum1, lum2)
+    return round((brightest + 0.05) / (darkest + 0.05), 2)
 
 
 def generate_color_harmonies(base_hex: str, harmony_type: str = "Complementary") -> List[Dict[str, Any]]:
